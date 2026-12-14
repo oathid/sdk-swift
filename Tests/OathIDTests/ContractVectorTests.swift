@@ -293,7 +293,8 @@ struct ContractVectorTests {
       try signIn(store, accessToken: accessToken, expiresIn: 600, configuration: configuration)
     }
     let flowID = params["flow_id"] as? String ?? "flw_vector"
-    let flowType = accessToken == nil ? "sign_in" : "settings"
+    // The parameter flow_type of oathid v0.11.1, else the type from the access token.
+    let flowType = params["flow_type"] as? String ?? (accessToken == nil ? "sign_in" : "settings")
     let path = expected["path"] as? String ?? ""
     let method = expected["method"] as? String ?? "GET"
     switch operation {
