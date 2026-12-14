@@ -15,7 +15,8 @@ device=${1:-iPhone 17}
 project="$root/Examples/SampleApp/SampleApp.xcodeproj"
 results="$root/test-results"
 derived="$results/DerivedData"
-destination="platform=iOS Simulator,name=$device,OS=latest"
+destination=$("$root/scripts/simulator.sh" "$device")
+echo "test-app: $destination"
 mkdir -p "$results"
 rm -rf "$results/app-unit.xcresult" "$results/app-ui.xcresult"
 
