@@ -247,7 +247,7 @@ stop() {
 # Stops with an error if a port of the stack is in use, for example by a stack of an
 # earlier run: else the tests can run against that older server.
 ports_free() {
-  for port in 8000 8081 8025 1025 "$pg_port"; do
+  for port in 8000 8080 8081 8025 1025 "$pg_port"; do
     if nc -z 127.0.0.1 "$port" 2>/dev/null; then
       die "port $port is in use. Run scripts/e2e/stack.sh stop, or stop the process on that port."
     fi

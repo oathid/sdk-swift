@@ -145,12 +145,20 @@ class E2ETestCase: XCTestCase {
     let target = element(id)
     _ = target.waitForExistence(timeout: timeout)
     for attempt in 0..<14 {
-      if target.exists && target.isHittable { return target }
+      if target.exists && target.isHittable && aboveStatusBar(target) { return target }
       if attempt < 7 { app.swipeUp() } else { app.swipeDown() }
       if !target.exists { _ = target.waitForExistence(timeout: 1) }
     }
     XCTFail("No visible element \(id). Error: \(errorCode() ?? "none").", file: file, line: line)
     return target
+  }
+
+  /// True if the element is above the status bar at the bottom of the screen. An
+  /// element under the status bar is hittable for XCUITest, but a tap does not get to it.
+  func aboveStatusBar(_ target: XCUIElement) -> Bool {
+    let bar = element("session.state")
+    guard bar.exists else { return true }
+    return target.frame.maxY < bar.frame.minY - 8
   }
 
   /// Taps the element, then waits until the app has no action in progress.
