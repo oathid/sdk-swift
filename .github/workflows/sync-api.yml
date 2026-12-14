@@ -6,7 +6,8 @@
 # The pull request comes from the token of the GitHub App of the project (decision D-4):
 # a pull request of GITHUB_TOKEN starts no workflow without an approval. The repository
 # variable OATHID_APP_ID and the repository secret OATHID_APP_PRIVATE_KEY give the app.
-# Without them, the workflow gives a notice and does nothing.
+# Without them, or if the app has no installation for this repository (the token
+# request fails), the workflow gives a notice and does nothing.
 
 name: Contract sync
 
@@ -42,16 +43,31 @@ jobs:
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app
         if: steps.configured.outputs.ready == 'true'
+        # Without an installation of the app for this repository, the token request
+        # fails. The next step gives a notice, and the run stays green.
+        continue-on-error: true
         with:
           app-id: ${{ vars.OATHID_APP_ID }}
           private-key: ${{ secrets.OATHID_APP_PRIVATE_KEY }}
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Token of the app
+        id: token
         if: steps.configured.outputs.ready == 'true'
+        env:
+          OUTCOME: ${{ steps.app.outcome }}
+        run: |
+          if [ "$OUTCOME" != success ]; then
+            echo "::notice::The GitHub App of OATHID_APP_ID gave no token: it has no installation for this repository, or no permissions. The contract sync does nothing."
+            echo "ready=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        if: steps.token.outputs.ready == 'true'
         with:
           token: ${{ steps.app.outputs.token }}
           persist-credentials: true
       - name: Copy the contract and open a pull request
-        if: steps.configured.outputs.ready == 'true'
+        if: steps.token.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
