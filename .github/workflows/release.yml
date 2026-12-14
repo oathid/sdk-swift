@@ -20,7 +20,8 @@
 #   5. Makes the source archive of the tag (git archive), checksums.txt and its
 #      cosign signature (a key, no transparency log), and the GitHub release with
 #      the section of the version in CHANGELOG.md as its text. A 0.x release is a
-#      prerelease.
+#      prerelease, and its text also has scripts/release/preview-note.md: the
+#      passkeys have tests in CI only.
 #   6. Downloads the published files and examines the signature and the
 #      checksums. A failure after the push makes the release a draft.
 
@@ -220,6 +221,11 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           scripts/release/changelog.sh release "$NUMBER" "$(date -u +%F)"
           scripts/release/changelog.sh notes "$NUMBER" > "$RUNNER_TEMP/release-notes.md"
+          # Each 0.x release tells that passkeys have tests in CI only (record 0029,
+          # change of decision D-9 on 2026-12-14). Issue #10 removes the note.
+          case "$VERSION" in
+            v0.*) cat scripts/release/preview-note.md >> "$RUNNER_TEMP/release-notes.md" ;;
+          esac
           # The release deletes the fragments in changelog.d/ (record 0026).
           git add -A CHANGELOG.md changelog.d
           git commit -s -m "docs(changelog): release $NUMBER"
