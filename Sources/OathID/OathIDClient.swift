@@ -72,8 +72,15 @@ public final class OathIDClient: Sendable {
   /// person reads an email code.
   public func resume(_ type: FlowType) async throws -> Flow? {
     guard try await flows.hasFlow(type) else { return nil }
-    let resumed = try await withSession(type) { token in
-      try await self.flows.resume(type, accessToken: token)
+    let resumed: Flow?
+    do {
+      resumed = try await withSession(type) { token in
+        try await self.flows.resume(type, accessToken: token)
+      }
+    } catch let error as SessionEndedError {
+      // The flow belongs to a session that ended: it cannot continue.
+      await flows.clearAll(types: [type])
+      throw error
     }
     guard let resumed else { return nil }
     return try await completeIfCode(resumed)

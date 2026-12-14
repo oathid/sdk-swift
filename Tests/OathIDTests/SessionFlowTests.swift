@@ -86,3 +86,27 @@ struct SessionFlowTests {
     #expect(try await oathid.resume(.settings) == nil)
   }
 }
+
+@Suite("Flows of an ended session")
+struct EndedSessionFlowTests {
+  @Test func resumeOfASettingsFlowAfterTheEndOfTheSessionRemovesItsState() async throws {
+    let transport = MockTransport()
+    transport.always("GET", "/.well-known/openid-configuration", .json(200, Fixtures.discovery))
+    transport.always("POST", "/oauth2/token", .json(400, #"{"error":"invalid_grant"}"#))
+    let store = MemoryStore()
+    let context = FlowContext(
+      flowID: "flw_01", flowType: "settings", flowToken: "ft", codeVerifier: "v", state: "s", nonce: "n",
+      redirectURI: nil, expiresAt: Date().addingTimeInterval(600), traceID: "t")
+    try store.write(try JSONEncoder().encode(context), for: Fixtures.configuration.storeKey("flow.settings"))
+    let idToken = Fixtures.idToken(nonce: "n")
+    let tokens = TokenSet(
+      accessToken: "at_1", refreshToken: "rt_1", idToken: idToken, tokenType: "Bearer", scope: nil,
+      expiresAt: Date().addingTimeInterval(-10), claims: try IDTokenValidator.claims(of: idToken))
+    try store.write(try JSONEncoder().encode(tokens), for: Fixtures.configuration.storeKey("tokens"))
+    let oathid = OathIDClient(
+      configuration: Fixtures.configuration, store: store, transport: transport, logSink: NoLogSink())
+    await #expect(throws: SessionEndedError.self) { try await oathid.resume(.settings) }
+    #expect(store.keys.isEmpty)
+    #expect(try await oathid.resume(.settings) == nil)
+  }
+}
