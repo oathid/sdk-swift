@@ -1,0 +1,157 @@
+import Foundation
+
+/// The entry point of the SDK: the flows of native mode and the session.
+///
+/// ```swift
+/// let oathid = OathIDClient(configuration: OathIDConfiguration(
+///   issuer: URL(string: "https://login.example.com")!,
+///   clientID: "cli_app"))
+///
+/// var flow = try await oathid.start(.signIn)
+/// flow = try await oathid.submit(flow, values: ["identifier": "ada@example.com", "method": "email_code"])
+/// flow = try await oathid.submit(flow, values: ["code": "123456"])
+/// // The flow has the result `authorization_code`: the session has the tokens.
+/// let token = try await oathid.session.accessToken()
+/// ```
+public final class OathIDClient: Sendable {
+  public let configuration: OathIDConfiguration
+  /// The session: the tokens, the refresh and the session endpoints.
+  public let session: Session
+  let flows: FlowEngine
+  let api: APIClient
+  let discovery: Discovery
+  let log: any LogSink
+
+  /// A client with the Keychain as the store.
+  ///
+  /// - Parameters:
+  ///   - configuration: The issuer, the client and the scopes.
+  ///   - store: The store of the flow state and of the tokens.
+  ///   - transport: The HTTP layer.
+  ///   - logSink: The receiver of the log events. The events contain no personal data,
+  ///     no codes and no tokens.
+  public init(
+    configuration: OathIDConfiguration, store: any SecureStore = KeychainStore(),
+    transport: any HTTPTransport = URLSessionTransport(), logSink: any LogSink = OSLogSink()
+  ) {
+    self.configuration = configuration
+    self.log = logSink
+    self.api = APIClient(
+      issuer: configuration.issuer, transport: transport, log: logSink,
+      acceptLanguage: DeviceLocale.acceptLanguage())
+    self.discovery = Discovery(api: api, issuer: configuration.issuerString)
+    self.session = Session(
+      configuration: configuration, api: api, discovery: discovery, store: store, log: logSink)
+    self.flows = FlowEngine(configuration: configuration, api: api, store: store, log: logSink)
+  }
+
+  /// Starts a flow in native mode.
+  ///
+  /// The `settings` and `step_up` flows need a session: the SDK sends its access token.
+  /// For the other flow types, the SDK sends no token.
+  public func start(_ type: FlowType, options: FlowStartOptions = FlowStartOptions()) async throws -> Flow {
+    guard type == .settings || type == .stepUp else {
+      return try await flows.start(type, options: options, accessToken: nil)
+    }
+    let token = try await session.accessToken()
+    do {
+      return try await flows.start(type, options: options, accessToken: token)
+    } catch let error as ProblemError where error.status == 401 {
+      let fresh = try await session.tokenAfterUnauthorized(used: token)
+      do {
+        return try await flows.start(type, options: options, accessToken: fresh)
+      } catch let error as ProblemError where error.status == 401 {
+        try? await session.clear()
+        throw SessionEndedError(traceID: error.traceID, cause: "unauthenticated")
+      }
+    }
+  }
+
+  /// Starts a `step_up` flow for a challenge of RFC 9470 or for a
+  /// ``ReauthenticationRequiredError``. After the flow, the session has new tokens with
+  /// the requested level.
+  public func stepUp(acrValues: [String] = [], maxAge: Int? = nil) async throws -> Flow {
+    try await start(.stepUp, options: FlowStartOptions(acrValues: acrValues, maxAge: maxAge))
+  }
+
+  /// Starts a `step_up` flow for the challenge of a ``StepUpRequiredError``.
+  public func stepUp(for error: StepUpRequiredError) async throws -> Flow {
+    try await stepUp(acrValues: error.acrValues, maxAge: error.maxAge)
+  }
+
+  /// The active flow of the type, read again from the server, or `nil` if the SDK has no
+  /// active flow of that type. Call it after a restart of the app, for example while the
+  /// person reads an email code.
+  public func resume(_ type: FlowType) async throws -> Flow? {
+    guard let flow = try await flows.resume(type) else { return nil }
+    return try await completeIfCode(flow)
+  }
+
+  /// Reads the current state of the flow again, for example after
+  /// ``StepMismatchError``.
+  public func reload(_ flow: Flow) async throws -> Flow {
+    try await completeIfCode(try await flows.reload(flow))
+  }
+
+  /// Sends the values of the current step.
+  ///
+  /// If the values are not correct, the server returns the flow with messages in the
+  /// nodes: this function returns that flow and does not throw. Use ``Flow/hasErrors``
+  /// and ``Flow/messages(ofType:)``.
+  ///
+  /// When the flow gives the result `authorization_code`, the SDK gets the tokens with
+  /// the PKCE verifier and writes them to the store before it returns.
+  public func submit(_ flow: Flow, values: SubmitValues) async throws -> Flow {
+    try await completeIfCode(try await flows.submit(flow, values: values))
+  }
+
+  /// Sends the button: its name with its value, together with the other values.
+  public func submit(_ flow: Flow, button: ButtonNode, values: SubmitValues = [:]) async throws -> Flow {
+    var all = values
+    all[button.name] = .string(button.value)
+    return try await submit(flow, values: all)
+  }
+
+  /// Cancels the flow on the server, and removes its state from the store.
+  public func cancel(_ flow: Flow) async throws {
+    try await flows.cancel(flow)
+  }
+
+  /// Signs out. Read ``Session/signOut()``. The SDK also removes the state of the flows.
+  @discardableResult
+  public func signOut() async -> SignOutOutcome {
+    await flows.clearAll(types: [.signIn, .registration, .verification, .recovery, .settings, .stepUp])
+    return await session.signOut()
+  }
+
+  // MARK: Private
+
+  private func completeIfCode(_ flow: Flow) async throws -> Flow {
+    guard case .authorizationCode(let code, let state) = flow.result else { return flow }
+    let context = try await flows.context(for: flow)
+    if context.codeSent {
+      // The SDK sent this code before, and the app stopped before the end of the
+      // request. A second request with the code revokes the session: do not send it.
+      try await flows.finish(flow)
+      log.info("flow.code_already_sent", .flowID(flow.id))
+      return flow
+    }
+    guard state == context.state else {
+      try? await flows.finish(flow)
+      log.error("flow.state_mismatch", .flowID(flow.id))
+      throw ClientError(.stateMismatch, traceID: context.traceID)
+    }
+    try await flows.markCodeSent(flow)
+    do {
+      _ = try await session.exchange(
+        code: code, codeVerifier: context.codeVerifier, nonce: context.nonce,
+        redirectURI: context.redirectURI, traceID: context.traceID)
+    } catch {
+      try? await flows.finish(flow)
+      throw error
+    }
+    try await flows.finish(flow)
+    log.info("flow.completed", .flowID(flow.id), .flowType(flow.type.rawValue))
+    return flow
+  }
+}
