@@ -141,6 +141,24 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
+  # A stable name for the ruleset: the names of the matrix jobs change with each
+  # Xcode version, and a skipped matrix reports one name with the raw expression.
+  # This job passes only if all jobs of the matrix passed.
+  build-result:
+    name: Build and unit tests
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All jobs of the build matrix passed
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The build matrix has the result $RESULT, not success."
+            exit 1
+          fi
+
   quickstart:
     name: Quickstart on a clean runner
     runs-on: macos-26
@@ -208,3 +226,19 @@ jobs:
             .e2e/logs/
           retention-days: 14
           if-no-files-found: ignore
+
+  # A stable name for the ruleset, as "Build and unit tests" for the build matrix.
+  e2e-result:
+    name: End-to-end tests
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All jobs of the end-to-end matrix passed
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The end-to-end matrix has the result $RESULT, not success."
+            exit 1
+          fi
