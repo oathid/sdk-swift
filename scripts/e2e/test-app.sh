@@ -37,6 +37,19 @@ TEST_RUNNER_OATHID_ISSUER=${OATHID_ISSUER:-http://localhost:8000} \
   -retry-tests-on-failure -test-iterations "${E2E_ITERATIONS:-3}" \
   -resultBundlePath "$results/app-ui.xcresult" -quiet || status=1
 
+# A test that passed only in a repeat: write it to the job summary, thus a person sees
+# an intermittent failure.
+repeated=$(xcrun xcresulttool get test-results tests --path "$results/app-ui.xcresult" 2>/dev/null |
+  jq -r '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed")
+    | select([.children[]? | select(.nodeType == "Repetition" and .result == "Failed")] | length > 0)
+    | .name] | .[]' || true)
+if [ -n "$repeated" ]; then
+  echo "test-app: these UI tests failed one time and passed in a repeat: $repeated" >&2
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    printf '### UI tests that passed in a repeat\n\n%s\n' "$repeated" >>"$GITHUB_STEP_SUMMARY"
+  fi
+fi
+
 for bundle in app-unit app-ui; do
   xcrun xcresulttool get test-results summary --path "$results/$bundle.xcresult" |
     jq -r --arg b "$bundle" '"\($b): \(.result), \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped"'

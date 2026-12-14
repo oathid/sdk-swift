@@ -6,6 +6,11 @@ import Foundation
 ///
 /// The app must have the associated domain `webcredentials:<relying party ID>`, and the
 /// domain must serve the file `apple-app-site-association` with the app ID.
+///
+/// A node with the mediation `conditional` gives an AutoFill request: the call waits
+/// until the person selects a passkey in the AutoFill of the identifier field. A new
+/// ceremony cancels it, and the waiting call then throws ``PasskeyError`` with
+/// ``PasskeyError/Code/cancelled``.
 public struct PlatformPasskeyAuthenticator: PasskeyAuthenticator {
   private let anchor: @MainActor @Sendable () -> ASPresentationAnchor
 

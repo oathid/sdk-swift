@@ -53,8 +53,9 @@ crane_version=v0.22.1
 crane_sha256=2231fc8df8806d20d680ff1225db44e095a55dd6ac1ae8eced4faf4b278b78fb
 caddy_version=2.11.9
 caddy_sha512=166a8fdd183dc597ebe3a12d71e2e8eb313ab673ae8d3e286cb92bb0078d04233c23347543f7d7e8285b44136416e6718b0d106afe973de8ede4d81b6809c6bb
-# The account UI of oathid/sdk-node for the browser sign-in.
-account_ui_image=${E2E_ACCOUNT_UI_IMAGE:-ghcr.io/oathid/account-ui:latest}
+# The account UI of oathid/sdk-node for the browser sign-in: a pinned version and
+# digest, thus a new UI release does not change the test without a pull request here.
+account_ui_image=${E2E_ACCOUNT_UI_IMAGE:-ghcr.io/oathid/account-ui:0.13.1@sha256:abfe0d6a2624a349f85fa1d3de593473aa65849e05059c37a626d1860e04ad11}
 
 log() { echo "e2e: $*"; }
 die() {
