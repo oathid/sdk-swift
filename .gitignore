@@ -1,0 +1,31 @@
+# Design documents: never tracked in git (rule of the owner)
+.docs/
+
+# Claude Code local state and worktrees
+.claude/
+
+# Swift Package Manager and Xcode
+.build/
+.swiftpm/
+/Packages/
+DerivedData/
+*.xcresult
+xcuserdata/
+*.xcuserstate
+
+# Test output
+test-results/
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.mobileprovision
+
+# Editors and OS
+.DS_Store
+.idea/
+.vscode/

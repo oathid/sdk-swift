@@ -1,0 +1,142 @@
+# CI of oathid/sdk-swift (records 0012 and 0029). The repository has Swift
+# code only. The checks use the Swift toolchain and POSIX shell. All actions
+# have a pinned commit SHA.
+#
+# Jobs:
+#   commits    The commit messages (Conventional Commits and DCO sign-off),
+#              the changelog fragments and the tracked files.
+#   workflows  actionlint on .github/workflows/.
+#   lint       swift-format and shellcheck.
+#   licenses   The licenses of the dependencies (scripts/hooks/license-check.sh).
+#   contract   openapi/ is a copy of the contract of oathid/oathid.
+#   build      The build and the unit tests on the host and on the iOS
+#              simulator, with Xcode 26.6 (runner macos-26) and Xcode 27.2
+#              (runner xcode-27). SDK plan, section 6.1.
+# The macOS runners are free for public repositories. The other jobs run on
+# ubuntu-24.04, which has the Swift toolchain, jq and shellcheck.
+
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  commits:
+    name: Commit messages, DCO and tracked files
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Conventional Commits and DCO sign-off of each commit
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: scripts/hooks/check-commit-range.sh "$BASE_SHA" "$HEAD_SHA"
+      - name: Changelog fragments (record 0026)
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        # Without a base (the first push), the script starts at the last tag
+        # or at the root commit.
+        run: scripts/release/changelog.sh check "$BASE_SHA" "$HEAD_SHA"
+      - name: Tests of the changelog script
+        run: scripts/release/changelog_test.sh
+      - name: No design documents
+        run: |
+          # shellcheck disable=SC2046 # One argument for each tracked file.
+          scripts/hooks/no-design-docs.sh $(git ls-files)
+
+  workflows:
+    name: Workflow lint (actionlint)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run actionlint
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
+
+  lint:
+    name: Lint (swift-format and shellcheck)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: swift-format
+        run: |
+          swift --version
+          scripts/hooks/swift-format-check.sh
+      - name: shellcheck
+        run: |
+          # shellcheck disable=SC2046 # One argument for each tracked script.
+          shellcheck --severity=warning $(git ls-files '*.sh')
+
+  licenses:
+    name: License check (Apache-2.0, MIT, BSD, ISC)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Licenses of the dependencies
+        run: scripts/hooks/license-check.sh
+      - name: Tests of the license check
+        run: scripts/hooks/license-check_test.sh
+
+  contract:
+    name: Contract copy (openapi)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: openapi/ agrees with openapi/SOURCE
+        run: scripts/check-api.sh
+
+  build:
+    name: Build and unit tests (Xcode ${{ matrix.xcode }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-26
+            xcode: "26.6"
+          - runner: xcode-27
+            xcode: "27.2"
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          swift --version
+      - name: Build and unit tests on the host (swift test)
+        run: scripts/hooks/swift-checks.sh
+      - name: Unit tests on the iOS simulator (xcodebuild)
+        run: scripts/test-ios.sh "iPhone 17"
+      - name: Upload the test results
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: unit-tests-xcode-${{ matrix.xcode }}
+          path: test-results/
+          retention-days: 14
+          if-no-files-found: ignore

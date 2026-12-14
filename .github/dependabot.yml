@@ -1,0 +1,17 @@
+# Dependabot opens pull requests for new versions of the actions. The package
+# has no dependencies. Each pull request runs the full CI workflow. Commit
+# messages obey Conventional Commits: "ci(deps): ..." for the actions. A ci
+# commit makes no release (record 0018) and needs no changelog fragment
+# (record 0026).
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    commit-message:
+      prefix: ci
+      include: scope
+    groups:
+      github-actions:
+        patterns: ["*"]

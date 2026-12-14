@@ -1,0 +1,1800 @@
+openapi: 3.1.0
+info:
+  title: OathID Flow API
+  version: 0.1.0
+  summary: The headless API for sign-in UIs and flow SDKs.
+  description: |
+    The Flow API runs the sign-in, registration, verification, recovery, settings and
+    step-up flows of a tenant. Each response gives the current step of the flow as UI
+    nodes. A UI shows the nodes and sends the values of the step back with a submit.
+    A UI shows each node type that it knows, and ignores the fields that it does not
+    know.
+
+    All paths are relative to the issuer URL of the tenant. The public listener finds
+    the tenant from the host, and then from the `/t/{slug}` prefix.
+
+    Browser mode uses the cookie `__Host-oathid_flow` and the CSRF header
+    `X-OathID-CSRF`. Native mode uses the header `X-OathID-Flow-Token`. If the issuer
+    URL uses `http` (local development only), the cookie names have no `__Host-`
+    prefix and no `Secure` attribute.
+
+    The OAuth and OIDC endpoints (`/oauth2/*`, `/.well-known/*`) obey their standards.
+    Their discovery document is at `/.well-known/openid-configuration`.
+  license:
+    name: Apache 2.0
+    identifier: Apache-2.0
+servers:
+  - url: '{issuer}'
+    variables:
+      issuer:
+        default: http://localhost:8000
+        description: The issuer URL of the tenant.
+tags:
+  - name: flows
+    description: Start, read, submit and cancel flows.
+  - name: session
+    description: The session of the current browser or app.
+  - name: devices
+    description: The known devices of the current identity.
+  - name: theme
+    description: The theme document of a client.
+  - name: operations
+    description: Health endpoints.
+paths:
+  /v1/flows:
+    post:
+      tags: [flows]
+      operationId: startFlow
+      summary: Start a flow
+      description: |
+        Starts a flow of the given type. In browser mode, the response sets the cookie
+        `__Host-oathid_flow`. In native mode, only a client with the first-party flag
+        can start a flow, the request must contain a PKCE `code_challenge` with the
+        method `S256`, and the response contains a `flow_token`.
+
+        The `settings` and `step_up` flows start only with the current session. In
+        browser mode, send the session cookie. In native mode, send an access token of the session
+        in the `Authorization` header. The token must be from a first-party client.
+        Without a session, the response is `401` with the problem `unauthenticated`.
+        The flow then belongs to that session.
+      security:
+        - {}
+        - sessionCookie: []
+        - bearerToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartFlowRequest'
+      responses:
+        '201':
+          description: The flow started.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            Set-Cookie:
+              description: Browser mode only. The cookie `__Host-oathid_flow`.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flow'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/flows/{flow_id}:
+    parameters:
+      - $ref: '#/components/parameters/FlowId'
+    get:
+      tags: [flows]
+      operationId: getFlow
+      summary: Read the current state of a flow
+      security:
+        - flowCookie: []
+        - flowToken: []
+      responses:
+        '200':
+          description: The flow.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flow'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '410':
+          $ref: '#/components/responses/Problem410'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+    delete:
+      tags: [flows]
+      operationId: cancelFlow
+      summary: Cancel a flow
+      security:
+        - flowCookie: []
+        - flowToken: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: The flow is cancelled. Its state is `failed`.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/flows/{flow_id}/submit:
+    parameters:
+      - $ref: '#/components/parameters/FlowId'
+    post:
+      tags: [flows]
+      operationId: submitFlow
+      summary: Send the values of the current step
+      description: |
+        Sends the values of the current step. If the values are not correct, the
+        response is `400` with the flow, and the nodes have the messages. The risk
+        engine evaluates each submit. Its action is `allow`, `delay` or `block`. A
+        `delay` makes the response slower. A `block` gives `429`.
+
+        Known devices: when a browser flow makes a session, the response also sets the
+        device cookie `__Host-oathid_device` for the identity (365 days). A browser
+        submit with a valid device cookie of the identity of the code address uses the
+        counters of that device for email codes: the wait between codes, the delay
+        after incorrect codes and the block of a source of incorrect codes. The shared
+        counters of the identifier do not apply to it. The limit of 5 tries for each
+        code stays. A code to a new address (the change of the email address) always
+        uses the shared counters.
+      security:
+        - flowCookie: []
+        - flowToken: []
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SubmitRequest'
+      responses:
+        '200':
+          description: The step is done. The flow has the next step, or a `result`.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            Set-Cookie:
+              description: |
+                Browser mode only. The session cookie `__Host-oathid_session` and the
+                device cookie `__Host-oathid_device` when the flow makes a session.
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flow'
+        '400':
+          description: The values are not correct. The nodes have the messages.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Flow'
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        '409':
+          description: Problem `step_mismatch`. The `step` is not the current step. Read the flow again.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        '410':
+          $ref: '#/components/responses/Problem410'
+        '429':
+          $ref: '#/components/responses/Problem429'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/session:
+    get:
+      tags: [session]
+      operationId: getSession
+      summary: Read the current session and its identity
+      description: |
+        A browser sends the cookie `__Host-oathid_session`. An app sends an access
+        token of the session in the `Authorization` header.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      responses:
+        '200':
+          description: The current session.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Session'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+    delete:
+      tags: [session]
+      operationId: deleteSession
+      summary: Sign out from the current session
+      description: |
+        Revokes the session and all its refresh tokens, and removes the session cookie.
+        In browser mode, the header `X-OathID-CSRF` with the `csrf_token` of the session
+        is required. Without it or with an incorrect value, the response is `403` with
+        the problem `csrf_invalid`, and the session stays active.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/SessionCsrfHeader'
+      responses:
+        '204':
+          description: The session is revoked.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/session/export:
+    get:
+      tags: [session]
+      operationId: exportSession
+      summary: Export all data of the current identity
+      description: |
+        Returns all data of the identity of the current session as a JSON file: the
+        traits, the identifiers, the credentials without secrets, the sessions, the
+        consents and the audit events. A browser sends the cookie
+        `__Host-oathid_session`. An app sends an access token of a first-party client in
+        the `Authorization` header.
+
+        The export must have a recent sign-in (record 0024). If the last authentication
+        of the session is older than the tenant value `reauthentication_max_age_seconds`,
+        the response is `403` with the problem `reauthentication_required` and the member
+        `max_age`. The UI then starts a `step_up` flow with that `max_age` and
+        `return_to`, and sends the request again. OathID writes the audit event
+        `identity.exported`.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      responses:
+        '200':
+          description: The data of the identity.
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              example: attachment; filename="oathid-export.json"
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/IdentityExport'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          description: Problem `reauthentication_required`, with the member `max_age`.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/Problem'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/sessions:
+    get:
+      tags: [session]
+      operationId: listSessions
+      summary: List the sessions of the current identity
+      description: |
+        Returns the active sessions of the identity of the current session, the newest
+        first. A session is active if it is not revoked and not expired. The item of the
+        current session has `current: true`. A browser sends the cookie
+        `__Host-oathid_session`. An app sends an access token of a first-party client in
+        the `Authorization` header.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: The sessions.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SessionList'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/sessions/{session_id}:
+    delete:
+      tags: [session]
+      operationId: revokeSession
+      summary: Revoke one session of the current identity
+      description: |
+        Revokes the session and all its refresh tokens. The session must be an active
+        session of the identity of the current session. The current session is
+        permitted: then the response also removes the session cookie. A session of a
+        different identity, an unknown session and a session that is not active give
+        the same `404` response. In browser mode, the header `X-OathID-CSRF` with the
+        `csrf_token` of the session is required. Without it or with an incorrect value,
+        the response is `403` with the problem `csrf_invalid`.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/SessionId'
+        - $ref: '#/components/parameters/SessionCsrfHeader'
+      responses:
+        '204':
+          description: The session is revoked.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/devices:
+    get:
+      tags: [devices]
+      operationId: listDevices
+      summary: List the known devices of the current identity
+      description: |
+        Returns the active known devices of the identity of the current session, the
+        newest first. A known device is a browser with a device cookie of the identity.
+        OathID sets the cookie when a browser flow makes a session. A device is active
+        if it is not revoked and not expired. The item of the device cookie of this
+        request has `current: true`. A browser sends the cookie `__Host-oathid_session`.
+        An app sends an access token of a first-party client in the `Authorization`
+        header.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 200
+            default: 50
+        - name: cursor
+          in: query
+          required: false
+          description: The `next_cursor` of the previous page.
+          schema:
+            type: string
+            maxLength: 200
+      responses:
+        '200':
+          description: The known devices.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            Cache-Control:
+              schema:
+                type: string
+              example: no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceList'
+        '400':
+          $ref: '#/components/responses/Problem400'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/devices/{device_id}:
+    delete:
+      tags: [devices]
+      operationId: revokeDevice
+      summary: Revoke one known device of the current identity
+      description: |
+        Revokes the device. Then its device cookie uses the shared counters of the
+        identifier again. The device must be an active device of the identity of the
+        current session. The current device is permitted: then the response also
+        removes the device cookie. A device of a different identity, an unknown device
+        and a device that is not active give the same `404` response. In browser mode,
+        the header `X-OathID-CSRF` with the `csrf_token` of the session is required.
+        Without it or with an incorrect value, the response is `403` with the problem
+        `csrf_invalid`. The audit event is `device.revoked`.
+      security:
+        - sessionCookie: []
+        - bearerToken: []
+      parameters:
+        - $ref: '#/components/parameters/DeviceId'
+        - $ref: '#/components/parameters/SessionCsrfHeader'
+      responses:
+        '204':
+          description: The device is revoked.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+        '401':
+          $ref: '#/components/responses/Problem401'
+        '403':
+          $ref: '#/components/responses/Problem403'
+        '404':
+          $ref: '#/components/responses/Problem404'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /v1/theme:
+    get:
+      tags: [theme]
+      operationId: getTheme
+      summary: Read the theme of a client, with cache headers
+      description: |
+        Returns the theme of the client. If the client has no theme, the response is
+        the default theme of the tenant. If the tenant has no theme, the response is
+        the built-in theme.
+      security: []
+      parameters:
+        - name: client_id
+          in: query
+          required: false
+          schema:
+            type: string
+          example: cli_sample
+        - name: If-None-Match
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        '200':
+          description: The theme.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+            ETag:
+              schema:
+                type: string
+            Cache-Control:
+              schema:
+                type: string
+              example: public, max-age=300
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ThemeDocument'
+        '304':
+          description: The theme did not change.
+        '404':
+          $ref: '#/components/responses/Problem404'
+        default:
+          $ref: '#/components/responses/ProblemDefault'
+  /health/live:
+    get:
+      tags: [operations]
+      operationId: getLive
+      summary: Liveness
+      security: []
+      responses:
+        '4XX':
+          $ref: '#/components/responses/ProblemDefault'
+        '200':
+          description: The process runs.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+  /health/ready:
+    get:
+      tags: [operations]
+      operationId: getReady
+      summary: Readiness
+      security: []
+      responses:
+        '4XX':
+          $ref: '#/components/responses/ProblemDefault'
+        '200':
+          description: The process has a connection to PostgreSQL and has its keys.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '503':
+          description: The process is not ready.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+components:
+  securitySchemes:
+    flowCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-oathid_flow
+      description: Browser mode. Each submit must also send the header `X-OathID-CSRF`.
+    flowToken:
+      type: apiKey
+      in: header
+      name: X-OathID-Flow-Token
+      description: Native mode. The `flow_token` from the start response.
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-oathid_session
+    bearerToken:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: An access token that the session issued.
+  headers:
+    RateLimit-Policy:
+      description: |
+        The rate limit of the endpoint. The syntax is from the IETF draft
+        `draft-ietf-httpapi-ratelimit-headers-12`: the policy name, the quota `q` (a
+        number of requests) and the window `w` (in seconds).
+
+        - The Flow API (`/v1/*`) has the policy `flow`.
+        - The OAuth endpoints `/oauth2/authorize`, `/oauth2/token`,
+          `/oauth2/userinfo`, `/oauth2/revoke` and `/oauth2/end_session` have the
+          policy `oauth`.
+
+        The quota applies to each tenant and client address. For an IPv6 address, the
+        client address is its /64 prefix. The operator sets the quota and the window in
+        the configuration of the process, and they do not change at runtime. This
+        header never gives the thresholds of the risk engine.
+
+        Each api process has its own counters. Thus, with more than one api process,
+        the header gives the limit of the process that sent the response. The health
+        endpoints, the discovery document, the JWKS and the 3xx responses do not have
+        this header. If the operator sets no limit, the responses do not have it.
+      schema:
+        type: string
+      example: '"flow";q=300;w=60'
+    RateLimit:
+      description: |
+        The rate limit of the client at the time of the response. The syntax is
+        from the IETF draft `draft-ietf-httpapi-ratelimit-headers-12`: the policy name,
+        the available quota `a` (the number of requests that stay in the current
+        window) and the effective window `w` (the number of seconds to the end of the
+        current window). The header is on the same responses as `RateLimit-Policy`.
+
+        A request over the quota gets `429` with the `Retry-After` header and `a=0`.
+        The Flow API, the authorize endpoint and the end session endpoint send the
+        problem `rate_limited`. The token, userinfo and revocation endpoints send the
+        OAuth error `rate_limited` (RFC 6749, section 5.2).
+        The risk engine can also refuse a request with `429` and `Retry-After`. Its
+        decisions do not change this header, and this header never gives its
+        thresholds. If a response has `Retry-After`, obey `Retry-After`.
+      schema:
+        type: string
+      example: '"flow";a=299;w=60'
+  parameters:
+    FlowId:
+      name: flow_id
+      in: path
+      required: true
+      schema:
+        type: string
+        pattern: '^flw_[0-9A-Za-z]+$'
+      example: flw_01JF6R
+    SessionId:
+      name: session_id
+      in: path
+      required: true
+      schema:
+        type: string
+      example: ses_01JF6U
+    DeviceId:
+      name: device_id
+      in: path
+      required: true
+      description: The ID of a known device (`dvc_` prefix).
+      schema:
+        type: string
+      example: dvc_01JF6V
+    SessionCsrfHeader:
+      name: X-OathID-CSRF
+      in: header
+      required: false
+      description: |
+        Browser mode only (the session cookie), and then it is required. The
+        `csrf_token` of `GET /v1/session`. Without it or with an incorrect value, the
+        response is `403` with the problem `csrf_invalid`. A request with a bearer token
+        does not send it.
+      schema:
+        type: string
+    CsrfHeader:
+      name: X-OathID-CSRF
+      in: header
+      required: false
+      description: Browser mode only, and then it is required. The `csrf_token` of the flow.
+      schema:
+        type: string
+  responses:
+    Problem400:
+      description: The request is not correct.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem401:
+      description: Problem `unauthenticated`. No valid session.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem403:
+      description: The request is not permitted, for example problem `csrf_invalid` or `first_party_required`.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem404:
+      description: Problem `not_found`.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem410:
+      description: Problem `flow_expired`. Start a new flow.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    Problem429:
+      description: |
+        Problem `rate_limited`: the request is over the rate limit (then the
+        `RateLimit` header has `a=0`), or the risk engine stopped the request.
+        After too many incorrect email codes from one source, the risk engine blocks
+        the code submits and the resends of a code from that source (cause code
+        `code_guessing`). Other sources stay possible for the same identifier.
+        Problem `email_code_locked`: the releases with the source block of issue #14
+        (see CHANGELOG.md) do not send it, because their risk engine does not lock the
+        email codes of an identifier. The code stays, because UIs of earlier releases
+        know it.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+    ProblemDefault:
+      description: An error.
+      headers:
+        RateLimit:
+          $ref: '#/components/headers/RateLimit'
+        RateLimit-Policy:
+          $ref: '#/components/headers/RateLimit-Policy'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/Problem'
+  schemas:
+    Problem:
+      type: object
+      description: Problem Details (RFC 9457) with the members `code` and `trace_id`.
+      required: [type, title, status, code]
+      properties:
+        type:
+          type: string
+          format: uri
+          example: https://docs.oathid.dev/errors/flow_expired
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        code:
+          type: string
+          description: A stable code. Each code has a doc page at its `type` URL.
+          example: flow_expired
+        trace_id:
+          type: string
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/FieldError'
+        max_age:
+          type: integer
+          minimum: 1
+          description: |
+            Only in the problem `reauthentication_required`: the maximum age of the last
+            authentication of the session, in seconds (the tenant value
+            `reauthentication_max_age_seconds`). Start a `step_up` flow with this
+            `max_age`.
+          example: 900
+    FieldError:
+      type: object
+      required: [pointer, code]
+      properties:
+        pointer:
+          type: string
+          description: A JSON Pointer (RFC 6901) to the field.
+          example: /return_to
+        code:
+          type: string
+        detail:
+          type: string
+    FlowType:
+      type: string
+      description: |
+        - `sign_in`: sign in, with registration through the same identifier step.
+        - `registration`: registration only.
+        - `verification`: do a check of an email address.
+        - `recovery`: get access back to an account with an email code to a verified
+          address or with a recovery code. After the recovery, the flow offers a new
+          passkey.
+        - `settings`: change the profile, the email address, the credentials, the
+          recovery codes and the consents. It starts only with the current session.
+        - `step_up`: add an authentication method to the current session, for example
+          for a higher `acr` value (RFC 9470). It starts only with the current session.
+        - `logout`: the confirmation of a sign-out. Only the end session endpoint
+          starts it, if the request has no `id_token_hint`. Browser mode only.
+      enum: [sign_in, registration, verification, recovery, settings, step_up, logout]
+    FlowMode:
+      type: string
+      enum: [browser, native]
+    StartFlowRequest:
+      type: object
+      required: [type, client_id]
+      properties:
+        type:
+          $ref: '#/components/schemas/FlowType'
+        mode:
+          $ref: '#/components/schemas/FlowMode'
+          default: browser
+        client_id:
+          type: string
+          example: cli_sample
+        return_to:
+          type: string
+          format: uri
+          description: Browser mode. The URL for the `redirect_to` of the result. Its origin must be an allowed origin or a redirect URI of the client.
+        locale:
+          type: string
+          maxLength: 35
+          description: |
+            Optional. The preferred locale of the person (BCP 47), for example `fr-CA`.
+            The server selects the locale of the flow in this sequence: the OIDC
+            parameter `ui_locales` (flows from the authorize endpoint), this field, the
+            `Accept-Language` header, the default locale of the tenant.
+          example: fr-CA
+        code_challenge:
+          type: string
+          description: Native mode only, and then it is required. The PKCE challenge.
+        code_challenge_method:
+          type: string
+          enum: [S256]
+          default: S256
+        scope:
+          type: string
+          description: Native mode. The scopes of the authorization code, separated by spaces.
+          default: openid
+        state:
+          type: string
+          description: Native mode. The `state` value of the `authorization_code` result.
+        nonce:
+          type: string
+          description: Native mode. The `nonce` claim of the ID token.
+        redirect_uri:
+          type: string
+          description: Native mode. If the app sends it, the token request must send the same value.
+        acr_values:
+          type: string
+          maxLength: 1024
+          description: |
+            Optional, for the `sign_in` and `step_up` flows. The requested `acr` values,
+            separated by spaces, in the sequence of preference, as the OIDC parameter
+            `acr_values`. Examples: `urn:oathid:aal1`, `urn:oathid:aal2`. The flow adds
+            the steps that give the first value that the person can get. If the
+            person cannot get a value, the step (`second_factor` in a `sign_in`
+            flow, `step_up` in a `step_up` flow) has only the text node with the
+            message `error.acr_unavailable` and the button `action` = `cancel`.
+          example: urn:oathid:aal2
+        max_age:
+          type: integer
+          minimum: 0
+          description: |
+            Optional, for the `step_up` flow. The maximum age of the last
+            authentication of the session, in seconds, as the OIDC parameter
+            `max_age`. OathID validates the value. In a `step_up` flow, the person
+            always authenticates again. Only the authorize endpoint uses `max_age`:
+            it starts a `step_up` flow if the session is older.
+    Flow:
+      type: object
+      required: [id, type, mode, state, locale, expires_at, step, result]
+      properties:
+        id:
+          type: string
+          example: flw_01JF6R
+        type:
+          $ref: '#/components/schemas/FlowType'
+        mode:
+          $ref: '#/components/schemas/FlowMode'
+        state:
+          type: string
+          enum: [active, completed, failed, expired]
+        client_id:
+          type: string
+        return_to:
+          type: [string, 'null']
+        locale:
+          type: string
+          description: |
+            The locale of the flow (BCP 47). The UI uses it for `lang`, `dir` and the
+            translation files. The emails of the flow use it, with English as the
+            fallback.
+          example: fr-CA
+        issued_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        csrf_token:
+          type: string
+          description: Browser mode only. Send it in the `X-OathID-CSRF` header of each submit.
+        flow_token:
+          type: string
+          description: Native mode only, and only in the response of `startFlow`.
+        step:
+          anyOf:
+            - $ref: '#/components/schemas/Step'
+            - type: 'null'
+        result:
+          anyOf:
+            - $ref: '#/components/schemas/Result'
+            - type: 'null'
+      example:
+        id: flw_01JF6R
+        type: sign_in
+        mode: browser
+        state: active
+        client_id: cli_sample
+        return_to: null
+        locale: en
+        expires_at: '2026-12-13T19:35:00Z'
+        csrf_token: c2VjcmV0
+        step:
+          name: identifier
+          nodes:
+            - type: input
+              name: identifier
+              input_type: email
+              required: true
+              label: { key: field.identifier, text: Email address }
+              attributes: { autocomplete: username webauthn }
+              messages: []
+            - type: passkey
+              name: passkey
+              ceremony: get
+              mediation: conditional
+              options: { challenge: '...', rpId: localhost }
+              messages: []
+            - type: button
+              name: method
+              value: email_code
+              label: { key: button.email_code, text: Email me a code }
+              messages: []
+          messages: []
+        result: null
+    Step:
+      type: object
+      description: |
+        The current step. The value keys of a submit are the node names. A step has
+        one primary button: the first button of the step or of a group.
+
+        Steps of the `sign_in`, `registration` and `verification` flows:
+
+        - `identifier`: values `identifier` and `method` (`email_code`), or `passkey`.
+        - `code`: values `code` (with `action` = `submit` or without `action`), or
+          `action` with the value `resend`.
+        - `passkey_enroll`: values `passkey`, or `action` with the value `skip`.
+        - `second_factor`: after a first factor, if the identity has a second
+          factor (an authenticator app or a security key), or if the flow must get a
+          higher `acr` value. Values `passkey` (a passkey or a security key), or
+          `method` = `totp` with `totp_code`, or `method` = `recovery_code`, or
+          `method` = `email_code`. Each method is a group of nodes. If no method can
+          give the requested `acr`, the step has only a text node with the message
+          `error.acr_unavailable` and the button `action` = `cancel`.
+        - `recovery_code`: values `recovery_code` (with `action` = `submit`), or
+          `action` = `back`.
+        - `consent`: an authorization request of a client without the first-party
+          flag, if the person did not give consent for each requested scope. One text
+          node for each scope. Values `action` = `accept` or `action` = `deny`. After
+          `deny`, the client gets the OAuth error `access_denied`.
+
+        Steps of the `recovery` flow: `identifier` (values `identifier` and `method` =
+        `email_code` or `recovery_code`), `code`, `recovery_code`, `second_factor`
+        and `passkey_enroll`.
+
+        Steps of the `settings` flow:
+
+        - `settings`: the overview. Groups `profile`, `email`, `passkey`,
+          `security_key`, `totp`, `recovery_codes`, `consent` and `delete`. Values:
+          `action` = `save_profile` with the `traits.*` inputs, `action` =
+          `change_email` with `email`, `passkey` or `security_key` (a new
+          credential), `action` = `add_totp`, `remove_credential` = the credential
+          ID, `action` = `new_recovery_codes`, `revoke_consent` = the client ID,
+          `action` = `delete_account`, or `action` = `done`. After each change, the
+          flow stays at this step with a message of the type `success`.
+        - `step_up`: before a change of a credential or an identifier, and before
+          the deletion of the account, if the last authentication of the session is
+          older than the maximum age of the tenant. The nodes of the `step_up` flow.
+          After the authentication, OathID applies the change.
+        - `totp_enroll`: an `image` node with the QR code, the key as text, and the
+          input `totp_code`. Values `totp_code` (with `action` = `submit`), or
+          `action` = `cancel`.
+        - `recovery_codes`: a text node with the new codes in `values`. OathID shows
+          the codes only one time. Value `action` = `done`.
+        - `delete_account`: a text node, the required checkbox input `confirm`, and
+          the buttons `action` = `delete` and `action` = `cancel`. After `delete`
+          with `confirm` = `true`, the result is `signed_out`.
+        - `code`: the code to the new email address. Values as in the `code` step of
+          the sign-in, and also `action` = `cancel`.
+
+        Steps of the `step_up` flow: `step_up` (values as in `second_factor`, and
+        `action` = `cancel`), `code` and `recovery_code`.
+
+        Steps of the `logout` flow: `logout`, with a text node and the buttons
+        `action` = `logout` and `action` = `cancel`. After `logout`, the result is
+        `signed_out`. After `cancel`, the result is `redirect` with `redirect_to` =
+        `null`, and the session stays.
+      required: [name, nodes, messages]
+      properties:
+        name:
+          type: string
+          example: identifier
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    Node:
+      description: |
+        A UI node. A UI shows the node types that it knows. A new node type occurs
+        only when the tenant enables the feature that uses it.
+      oneOf:
+        - $ref: '#/components/schemas/InputNode'
+        - $ref: '#/components/schemas/ButtonNode'
+        - $ref: '#/components/schemas/PasskeyNode'
+        - $ref: '#/components/schemas/TextNode'
+        - $ref: '#/components/schemas/ImageNode'
+      discriminator:
+        propertyName: type
+        mapping:
+          input: '#/components/schemas/InputNode'
+          button: '#/components/schemas/ButtonNode'
+          passkey: '#/components/schemas/PasskeyNode'
+          text: '#/components/schemas/TextNode'
+          image: '#/components/schemas/ImageNode'
+    NodeGroup:
+      type: string
+      description: |
+        Optional. The group of the node. A UI can show each group as one section, for
+        example in the `settings` step. A node without a group belongs to the default
+        group. Values: `profile`, `email`, `passkey`, `security_key`, `totp`,
+        `recovery_code`, `recovery_codes`, `consent`, `delete`. Other values can
+        occur in a subsequent release.
+      example: totp
+    InputNode:
+      type: object
+      required: [type, name, input_type, required, label, messages]
+      properties:
+        type:
+          type: string
+          const: input
+        name:
+          type: string
+        group:
+          $ref: '#/components/schemas/NodeGroup'
+        input_type:
+          type: string
+          enum: [text, email, tel, password, code, checkbox, hidden]
+        required:
+          type: boolean
+        value:
+          type: string
+          description: A value to show in the field, for example the identifier.
+        label:
+          $ref: '#/components/schemas/Label'
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+          description: HTML attributes for the field, for example `autocomplete`, `maxlength` or `pattern`.
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    ButtonNode:
+      type: object
+      required: [type, name, value, label]
+      properties:
+        type:
+          type: string
+          const: button
+        name:
+          type: string
+        group:
+          $ref: '#/components/schemas/NodeGroup'
+        value:
+          type: string
+        label:
+          $ref: '#/components/schemas/Label'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    PasskeyNode:
+      type: object
+      required: [type, name, ceremony, mediation, options, messages]
+      properties:
+        type:
+          type: string
+          const: passkey
+        name:
+          type: string
+        group:
+          $ref: '#/components/schemas/NodeGroup'
+        ceremony:
+          type: string
+          enum: [get, create]
+          description: '`get` for `navigator.credentials.get()`, `create` for `navigator.credentials.create()`.'
+        mediation:
+          type: string
+          enum: [conditional, optional, required]
+        options:
+          type: object
+          description: |
+            The JSON form of `PublicKeyCredentialRequestOptions` (`get`) or
+            `PublicKeyCredentialCreationOptions` (`create`), as in WebAuthn Level 3.
+            Use `PublicKeyCredential.parseRequestOptionsFromJSON()` or
+            `parseCreationOptionsFromJSON()`.
+          additionalProperties: true
+        label:
+          $ref: '#/components/schemas/Label'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    TextNode:
+      type: object
+      required: [type, name, text]
+      properties:
+        type:
+          type: string
+          const: text
+        name:
+          type: string
+        group:
+          $ref: '#/components/schemas/NodeGroup'
+        text:
+          $ref: '#/components/schemas/Message'
+        values:
+          type: array
+          description: |
+            Optional. Values that the person must keep, for example the recovery codes.
+            A UI shows them as a list that the browser does not translate, with a
+            copy button.
+          items:
+            type: string
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    ImageNode:
+      type: object
+      description: |
+        An image, for example the QR code of the key of an authenticator app. The
+        `label` is the text alternative (the `alt` text).
+      required: [type, name, src, label, messages]
+      properties:
+        type:
+          type: string
+          const: image
+        name:
+          type: string
+          example: totp_qr
+        group:
+          $ref: '#/components/schemas/NodeGroup'
+        src:
+          type: string
+          description: A `data:` URL. OathID sends `image/png`.
+          example: data:image/png;base64,iVBORw0KGgo=
+        width:
+          type: integer
+          example: 256
+        height:
+          type: integer
+          example: 256
+        label:
+          $ref: '#/components/schemas/Label'
+        value:
+          type: string
+          description: |
+            Optional. The content of the image as text, for a person who cannot scan
+            it. For the QR code of an authenticator app: the key in base32.
+        value_label:
+          $ref: '#/components/schemas/Label'
+        messages:
+          type: array
+          items:
+            $ref: '#/components/schemas/Message'
+    Label:
+      type: object
+      required: [key, text]
+      properties:
+        key:
+          type: string
+          example: field.identifier
+        text:
+          type: string
+          description: The default text in English, with the values of `context` in it.
+          example: Email address
+        context:
+          type: object
+          description: |
+            Optional. Values for the `{name}` placeholders of the translated text, for
+            example `{"client_name":"Shop"}`.
+          additionalProperties: true
+    Message:
+      type: object
+      required: [key, text, type]
+      properties:
+        key:
+          type: string
+          example: error.code_invalid
+        text:
+          type: string
+          description: The default text in English.
+        type:
+          type: string
+          enum: [info, error, success]
+        context:
+          type: object
+          description: Values for the placeholders of the text, for example `{"address":"a...@example.com"}`.
+          additionalProperties: true
+    SubmitRequest:
+      type: object
+      required: [step, values]
+      properties:
+        step:
+          type: string
+          description: The name of the current step.
+          example: identifier
+        values:
+          type: object
+          description: |
+            The values of the step, by node name. A value of a `passkey` node (for
+            example `passkey` or `security_key`) is the JSON form of the
+            `PublicKeyCredential` (`PublicKeyCredential.toJSON()`). A button sends
+            its `name` with its `value`.
+          additionalProperties: true
+          example:
+            identifier: ada@example.com
+            method: email_code
+    Result:
+      oneOf:
+        - $ref: '#/components/schemas/RedirectResult'
+        - $ref: '#/components/schemas/SessionResult'
+        - $ref: '#/components/schemas/AuthorizationCodeResult'
+        - $ref: '#/components/schemas/SignedOutResult'
+      discriminator:
+        propertyName: type
+        mapping:
+          redirect: '#/components/schemas/RedirectResult'
+          session: '#/components/schemas/SessionResult'
+          authorization_code: '#/components/schemas/AuthorizationCodeResult'
+          signed_out: '#/components/schemas/SignedOutResult'
+    RedirectResult:
+      type: object
+      description: |
+        Send the browser to `redirect_to`, for example the authorize endpoint. The
+        `verification` and `settings` flows give this result in the two modes, with
+        the `return_to` value or `null`.
+      required: [type, redirect_to]
+      properties:
+        type:
+          type: string
+          const: redirect
+        redirect_to:
+          type: [string, 'null']
+          format: uri
+    SessionResult:
+      type: object
+      description: |
+        Browser mode. The response set the session cookie. `redirect_to` is the
+        `return_to` value. The `recovery` and `step_up` flows also give this result,
+        if they did not start at the authorize endpoint.
+      required: [type, session_id, redirect_to]
+      properties:
+        type:
+          type: string
+          const: session
+        session_id:
+          type: string
+          example: ses_01JF6U
+        redirect_to:
+          type: [string, 'null']
+          format: uri
+    SignedOutResult:
+      type: object
+      description: |
+        The session ended, and the response removed the session cookie. The `logout`
+        flow gives this result after the confirmation, with the registered
+        `post_logout_redirect_uri` of the client or `null`. The `settings` flow gives
+        it after the deletion of the account, with the `return_to` value or `null`.
+      required: [type, redirect_to]
+      properties:
+        type:
+          type: string
+          const: signed_out
+        redirect_to:
+          type: [string, 'null']
+          format: uri
+    AuthorizationCodeResult:
+      type: object
+      description: Native mode. Get tokens at `/oauth2/token` with the grant `authorization_code` and the PKCE verifier.
+      required: [type, code]
+      properties:
+        type:
+          type: string
+          const: authorization_code
+        code:
+          type: string
+        state:
+          type: [string, 'null']
+    IdentityExport:
+      type: object
+      description: |
+        All data of one identity, without secrets: no token hashes, no TOTP secret, no
+        hashes of recovery codes and no key material of passkeys. An audit event has
+        `ip_address` only if the identity is its actor.
+      required: [exported_at, identity, identifiers, credentials, sessions, devices, consents, audit_events]
+      properties:
+        exported_at:
+          type: string
+          format: date-time
+        identity:
+          type: object
+          required: [id, schema_id, state, traits, created_at, updated_at]
+          properties:
+            id:
+              type: string
+              example: idn_01JF6T
+            schema_id:
+              type: string
+            state:
+              type: string
+              example: active
+            traits:
+              type: object
+              additionalProperties: true
+            created_at:
+              type: string
+              format: date-time
+            updated_at:
+              type: string
+              format: date-time
+        identifiers:
+          type: array
+          items:
+            type: object
+            required: [type, value, verified, verified_at, created_at]
+            properties:
+              type:
+                type: string
+                example: email
+              value:
+                type: string
+              verified:
+                type: boolean
+              verified_at:
+                type: [string, 'null']
+                format: date-time
+              created_at:
+                type: string
+                format: date-time
+        credentials:
+          type: array
+          items:
+            type: object
+            required: [id, type, name, transports, created_at, last_used_at]
+            properties:
+              id:
+                type: string
+              type:
+                type: string
+                example: passkey
+                description: '`passkey`, `security_key`, `totp` or `recovery_codes`. Other values can occur in a subsequent release.'
+              name:
+                type: [string, 'null']
+              transports:
+                type: array
+                items:
+                  type: string
+              created_at:
+                type: string
+                format: date-time
+              last_used_at:
+                type: [string, 'null']
+                format: date-time
+        sessions:
+          type: array
+          description: All sessions of the identity, also the revoked and the expired sessions that the database keeps.
+          items:
+            type: object
+            required: [id, created_at, authenticated_at, expires_at, revoked_at, revoke_cause, amr, acr, methods, device]
+            properties:
+              id:
+                type: string
+              created_at:
+                type: string
+                format: date-time
+              authenticated_at:
+                type: string
+                format: date-time
+              expires_at:
+                type: string
+                format: date-time
+              revoked_at:
+                type: [string, 'null']
+                format: date-time
+              revoke_cause:
+                type: [string, 'null']
+              amr:
+                type: array
+                items:
+                  type: string
+              acr:
+                type: string
+              methods:
+                type: array
+                items:
+                  type: string
+              device:
+                type: object
+                required: [user_agent, ip_address]
+                properties:
+                  user_agent:
+                    type: [string, 'null']
+                  ip_address:
+                    type: [string, 'null']
+        devices:
+          type: array
+          description: |
+            All known devices of the identity (browsers with a device cookie of the
+            identity), also the revoked and the expired devices that the database keeps.
+            The export never gives the device cookie.
+          items:
+            type: object
+            required: [id, created_at, last_used_at, expires_at, revoked_at, user_agent]
+            properties:
+              id:
+                type: string
+                example: dvc_01JF6V
+              created_at:
+                type: string
+                format: date-time
+              last_used_at:
+                type: string
+                format: date-time
+              expires_at:
+                type: string
+                format: date-time
+              revoked_at:
+                type: [string, 'null']
+                format: date-time
+              user_agent:
+                type: [string, 'null']
+        consents:
+          type: array
+          description: The consent records of the identity, also the revoked records.
+          items:
+            type: object
+            required: [client_id, client_name, purpose, policy_version, scopes, granted_at, updated_at, revoked_at]
+            properties:
+              client_id:
+                type: string
+              client_name:
+                type: string
+              purpose:
+                type: string
+              policy_version:
+                type: string
+              scopes:
+                type: array
+                items:
+                  type: string
+              granted_at:
+                type: string
+                format: date-time
+              updated_at:
+                type: string
+                format: date-time
+              revoked_at:
+                type: [string, 'null']
+                format: date-time
+        audit_events:
+          type: array
+          description: |
+            The audit events with the identity as the actor or the target, and the events of
+            its sessions and credentials, the oldest first.
+          items:
+            type: object
+            required: [id, time, action, actor, target, cause_codes, details, ip_address]
+            properties:
+              id:
+                type: string
+              time:
+                type: string
+                format: date-time
+              action:
+                type: string
+                example: session.created
+              actor:
+                type: object
+                required: [type, id]
+                properties:
+                  type:
+                    type: string
+                    example: identity
+                  id:
+                    type: [string, 'null']
+              target:
+                type: object
+                required: [type, id]
+                properties:
+                  type:
+                    type: string
+                    example: identity
+                  id:
+                    type: [string, 'null']
+              cause_codes:
+                type: array
+                items:
+                  type: string
+              details:
+                type: object
+                additionalProperties: true
+              ip_address:
+                type: [string, 'null']
+    Session:
+      type: object
+      required: [id, identity, authenticated_at, expires_at, amr, acr]
+      properties:
+        id:
+          type: string
+          example: ses_01JF6U
+        identity:
+          $ref: '#/components/schemas/SessionIdentity'
+        authenticated_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        amr:
+          type: array
+          items:
+            type: string
+          example: [hwk, user]
+        acr:
+          type: string
+          example: urn:oathid:aal2
+        csrf_token:
+          type: string
+          description: |
+            Browser mode only (the session comes from the session cookie). Send it in
+            the header `X-OathID-CSRF` with `DELETE /v1/session` and
+            `DELETE /v1/sessions/{session_id}`. It does not change during the session.
+    SessionIdentity:
+      type: object
+      required: [id, traits, identifiers]
+      properties:
+        id:
+          type: string
+          example: idn_01JF6T
+        traits:
+          type: object
+          additionalProperties: true
+        identifiers:
+          type: array
+          items:
+            type: object
+            required: [type, value, verified]
+            properties:
+              type:
+                type: string
+                enum: [email, phone]
+              value:
+                type: string
+              verified:
+                type: boolean
+    SessionSummary:
+      type: object
+      required: [id, current, authenticated_at, created_at, expires_at, amr, acr, device]
+      properties:
+        id:
+          type: string
+          example: ses_01JF6U
+        current:
+          type: boolean
+          description: True for the session of this request.
+        authenticated_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: string
+          format: date-time
+        amr:
+          type: array
+          items:
+            type: string
+          example: [otp]
+        acr:
+          type: string
+          example: urn:oathid:aal1
+        device:
+          type: object
+          required: [user_agent, ip_address]
+          properties:
+            user_agent:
+              type: [string, 'null']
+              description: The User-Agent header of the request that made the session.
+            ip_address:
+              type: [string, 'null']
+              description: The client IP address of the request that made the session.
+    SessionList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/SessionSummary'
+        next_cursor:
+          type: [string, 'null']
+          description: If `null`, the list has no more items.
+    DeviceSummary:
+      type: object
+      description: A known device of the identity. The list never shows the device cookie.
+      required: [id, current, created_at, last_used_at, user_agent]
+      properties:
+        id:
+          type: string
+          example: dvc_01JF6V
+        current:
+          type: boolean
+          description: True for the device of the device cookie of this request.
+        created_at:
+          type: string
+          format: date-time
+        last_used_at:
+          type: string
+          format: date-time
+          description: The last sign-in or email code with this device.
+        user_agent:
+          type: [string, 'null']
+          description: The User-Agent header of the last sign-in with this device.
+    DeviceList:
+      type: object
+      description: One page of known devices.
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeviceSummary'
+        next_cursor:
+          type: [string, 'null']
+          description: If `null`, the list has no more items.
+    ThemeDocument:
+      type: object
+      required: [id, tokens]
+      properties:
+        id:
+          type: string
+          description: The theme ID, or `default` for the built-in theme.
+        name:
+          type: string
+        tokens:
+          type: object
+          description: Design tokens. The UI applies each token as the CSS custom property `--oathid-{name}`.
+          additionalProperties:
+            type: string
+          example:
+            color-primary: '#0b5fff'
+            font-family: Inter, system-ui, sans-serif
+            radius: 8px
+        tokens_dark:
+          type: object
+          description: |
+            The tokens for the dark color scheme, with the same names as `tokens`. The
+            member is absent if the theme has no dark set. In the dark scheme, a
+            token that is not in this set has the built-in dark value of the UI.
+          additionalProperties:
+            type: string
+          example:
+            color-primary: '#93c5fd'
+            color-background: '#111827'
+        logo_url:
+          type: [string, 'null']
+          format: uri
+        legal_links:
+          type: array
+          items:
+            type: object
+            required: [key, url]
+            properties:
+              key:
+                type: string
+                example: link.privacy
+              text:
+                type: string
+              url:
+                type: string
+                format: uri
+        languages:
+          type: array
+          items:
+            type: string
+          example: [en]
+        texts:
+          type: object
+          description: Text overrides, by language and then by label or message key.
+          additionalProperties:
+            type: object
+            additionalProperties:
+              type: string
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok, unavailable]
+        checks:
+          type: object
+          additionalProperties:
+            type: string
+        warnings:
+          type: array
+          description: |
+            Optional. Problems of the configuration that do not change the status.
+            `x_forwarded_for_ignored`: the process got X-Forwarded-For from a loopback,
+            private or link-local peer that is not in `OATHID_TRUSTED_PROXIES`, and
+            ignored it. The metric `oathid_forwarded_header_ignored_total` counts these
+            requests.
+          items:
+            type: string
+          example: [x_forwarded_for_ignored]

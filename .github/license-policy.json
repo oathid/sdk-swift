@@ -1,0 +1,17 @@
+{
+  "description": "License policy of the oathid/sdk-swift repository (Swift Package Manager). Dependencies use only licenses on the CNCF allowlist. The project rule is stricter: Apache-2.0, MIT, BSD and ISC. The SDK uses Apple frameworks only and has no package dependency. Each exception has a cause, a scope and a reference. An exception with a version applies to that version only. scripts/hooks/license-check.sh enforces this file in the hooks and in CI.",
+  "sources": [
+    "https://github.com/cncf/foundation/blob/main/policies-guidance/allowed-third-party-license-policy.md",
+    "https://github.com/cncf/foundation/blob/main/license-exceptions/CNCF-licensing-exceptions.csv"
+  ],
+  "allowed": [
+    "Apache-2.0",
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "0BSD",
+    "ISC"
+  ],
+  "exceptions": []
+}

@@ -1,0 +1,6 @@
+# Configuration of actionlint. actionlint 1.7.12 does not know the
+# GitHub-hosted runner label xcode-27 (actions/runner-images, Xcode 27 image).
+# The list below declares it. It is not a self-hosted runner.
+self-hosted-runner:
+  labels:
+    - xcode-27
