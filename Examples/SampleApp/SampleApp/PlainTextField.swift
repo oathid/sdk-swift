@@ -25,6 +25,14 @@ struct PlainTextField: UIViewRepresentable {
     field.keyboardType = keyboardType
     field.textContentType = contentType
     field.addTarget(context.coordinator, action: #selector(Coordinator.changed(_:)), for: .editingChanged)
+    // A "Done" button above the keyboard: the number pad has no return key.
+    let toolbar = UIToolbar()
+    let done = UIBarButtonItem(
+      title: "Done", style: .done, target: field, action: #selector(UIResponder.resignFirstResponder))
+    done.accessibilityIdentifier = "keyboard.done"
+    toolbar.items = [UIBarButtonItem(barButtonSystemItem: .flexibleSpace, target: nil, action: nil), done]
+    toolbar.sizeToFit()
+    field.inputAccessoryView = toolbar
     field.setContentHuggingPriority(.defaultLow, for: .horizontal)
     return field
   }
