@@ -79,6 +79,8 @@ jobs:
         run: |
           swift --version
           scripts/hooks/swift-format-check.sh
+      - name: The project of the sample app has each Swift file
+        run: scripts/check-sample-project.sh
       - name: shellcheck
         run: |
           # shellcheck disable=SC2046 # One argument for each tracked script.
