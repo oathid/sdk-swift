@@ -3,8 +3,7 @@
 The OathID flow SDK for iOS apps. The Swift package `OathID` signs in persons to an
 [OathID](https://github.com/oathid/oathid) server from an app with its own screens.
 
-> **Status:** in development. There is no release at this time. Do not use this package
-> in production.
+> **Status:** developer preview (0.x). Do not use this package in production.
 
 ## Contents
 
@@ -116,6 +115,8 @@ for example while the person reads the email with the code. The sample app in
   requests.
 - [SECURITY.md](SECURITY.md) gives the procedure to report a vulnerability.
 - [CHANGELOG.md](CHANGELOG.md) gives the changes of each release.
+- [Examine the signature of a release](docs/how-to/verify-signatures.md) gives the
+  commands to examine the signed checksums of a release.
 
 ## License
 

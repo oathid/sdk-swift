@@ -246,3 +246,20 @@ jobs:
             echo "::error::The end-to-end matrix has the result $RESULT, not success."
             exit 1
           fi
+
+  # The release after all jobs pass on a push to main (records 0018 and 0026). The
+  # end-to-end jobs are in the list: a failure against one of the two server releases
+  # stops the release. A skipped job does not stop it, a failed or cancelled job does.
+  release:
+    name: Release the next version
+    needs: [commits, workflows, lint, licenses, contract, build-result, quickstart, e2e-result]
+    if: >-
+      always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
+    permissions:
+      contents: write
+      # release.yml reads CI runs in its dispatch guard. A called workflow cannot get
+      # more permissions than this job.
+      actions: read
+    uses: ./.github/workflows/release.yml
+    secrets: inherit
