@@ -176,7 +176,7 @@ class E2ETestCase: XCTestCase {
     field.typeText(text)
     // The keyboard of the simulator can add a suggestion at the end, for example the
     // domain of an address that it knows. Remove the added characters.
-    if let value = field.value as? String, value.hasPrefix(text), value.count > text.count {
+    if let value = field.value as? String, value.hasPrefix(text), value.dropFirst(text.count).hasPrefix("@") {
       field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: value.count - text.count))
     }
     XCTAssertEqual(
