@@ -19,6 +19,6 @@ mkdir -p test-results
 rm -rf test-results/unit-ios.xcresult
 set -x
 xcodebuild test -scheme "$scheme" \
-  -destination "platform=iOS Simulator,name=$device,OS=latest" \
+  -destination "$("$root/scripts/simulator.sh" "$device")" \
   -resultBundlePath test-results/unit-ios.xcresult \
   -skipPackagePluginValidation -quiet

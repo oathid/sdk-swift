@@ -47,6 +47,69 @@ Then add the product `OathID` to your target:
 .product(name: "OathID", package: "sdk-swift")
 ```
 
+## Quickstart
+
+1. Add the package (see "Install").
+2. Get a client ID from the administrator of the OathID tenant. A flow in native mode
+   must have a client with the first-party flag. Add the scope `offline_access` to get a
+   refresh token.
+3. Start a flow.
+4. Show the nodes of each step with the screens of your app, and send the values of the
+   step.
+
+<!-- quickstart:begin -->
+```swift
+import Foundation
+import OathID
+
+let oathid = OathIDClient(
+  configuration: OathIDConfiguration(
+    issuer: URL(string: "https://login.example.com")!,
+    clientID: "cli_app",
+    scopes: ["openid", "email", "offline_access"]))
+
+/// Signs in with an email code. `askForCode` shows the screen of the app for the code.
+func signIn(email: String, askForCode: () async -> String) async throws -> Bool {
+  var flow = try await oathid.start(.signIn)
+  flow = try await oathid.submit(flow, values: ["identifier": .string(email), "method": "email_code"])
+  while let step = flow.step {
+    if flow.hasErrors {
+      // Show the messages of the nodes. Use the message keys, not the texts.
+      return false
+    }
+    switch step.name {
+    case "code":
+      let code = await askForCode()
+      flow = try await oathid.submit(flow, values: ["code": .string(code), "action": "submit"])
+    case "passkey_enroll":
+      flow = try await oathid.submit(flow, values: ["action": "skip"])
+    default:
+      // Show the nodes of the other steps, for example `second_factor`.
+      return false
+    }
+  }
+  // The result `authorization_code`: the SDK got the tokens, and keeps them in the Keychain.
+  return await oathid.session.isSignedIn
+}
+
+/// Calls an API of your enterprise with the access token. The SDK refreshes the token.
+func loadOrders() async throws -> Data {
+  let request = URLRequest(url: URL(string: "https://api.example.com/orders")!)
+  do {
+    return try await oathid.session.send(request).0
+  } catch let error as StepUpRequiredError {
+    // The API wants a higher authentication level (RFC 9470). Show the step-up flow.
+    _ = try await oathid.stepUp(for: error)
+    throw error
+  }
+}
+```
+<!-- quickstart:end -->
+
+After a restart of the app, call `try await oathid.resume(.signIn)` to continue a flow,
+for example while the person reads the email with the code. The sample app in
+`Examples/SampleApp` shows each node type and each flow type.
+
 ## Documentation
 
 - [CONTRIBUTING.md](CONTRIBUTING.md) gives the rules for code, commits and pull

@@ -25,7 +25,10 @@ public struct StepUpChallenge: Sendable, Hashable {
       guard challenge.parameters["error"] == "insufficient_user_authentication" else { continue }
       let acrValues = (challenge.parameters["acr_values"] ?? "")
         .split(separator: " ", omittingEmptySubsequences: true).map(String.init)
-      let maxAge = challenge.parameters["max_age"].flatMap { Int($0) }
+      // A decimal integer of 0 or more: Int("+5") and Int("-1") are not values.
+      let maxAge = challenge.parameters["max_age"].flatMap { text in
+        !text.isEmpty && text.allSatisfy({ $0.isASCII && $0.isNumber }) ? Int(text) : nil
+      }
       return StepUpChallenge(acrValues: acrValues, maxAge: maxAge)
     }
     return nil
@@ -67,7 +70,7 @@ enum AuthenticateHeader {
         }
         scanner.removeFirst()
         skip(&scanner, while: { $0 == " " || $0 == "\t" })
-        let value = scanner.first == "\"" ? quoted(&scanner) : token(&scanner)
+        let value = scanner.first == "\"" ? quoted(&scanner) : unquoted(&scanner)
         challenge.parameters[name.lowercased()] = value
         skip(&scanner, while: { $0 == " " || $0 == "\t" })
         if scanner.first == "," {
@@ -89,6 +92,17 @@ enum AuthenticateHeader {
     let allowed = Set("!#$%&'*+-.^_`|~0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ/")
     var value = ""
     while let first = text.first, allowed.contains(first) {
+      value.append(first)
+      text.removeFirst()
+    }
+    return value
+  }
+
+  /// A value without quotes: it ends at the next comma or space (contract vectors,
+  /// www-authenticate.json). Thus `acr_values=urn:oathid:aal2` keeps its colons.
+  private static func unquoted(_ text: inout Substring) -> String {
+    var value = ""
+    while let first = text.first, first != ",", !first.isWhitespace {
       value.append(first)
       text.removeFirst()
     }

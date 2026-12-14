@@ -79,6 +79,8 @@ jobs:
         run: |
           swift --version
           scripts/hooks/swift-format-check.sh
+      - name: The project of the sample app has each Swift file
+        run: scripts/check-sample-project.sh
       - name: shellcheck
         run: |
           # shellcheck disable=SC2046 # One argument for each tracked script.
@@ -95,6 +97,8 @@ jobs:
         run: scripts/hooks/license-check.sh
       - name: Tests of the license check
         run: scripts/hooks/license-check_test.sh
+      - name: The product OathID does not have the test package
+        run: scripts/check-products.sh
 
   contract:
     name: Contract copy (openapi)
@@ -140,3 +144,105 @@ jobs:
           path: test-results/
           retention-days: 14
           if-no-files-found: ignore
+
+  # A stable name for the ruleset: the names of the matrix jobs change with each
+  # Xcode version, and a skipped matrix reports one name with the raw expression.
+  # This job passes only if all jobs of the matrix passed.
+  build-result:
+    name: Build and unit tests
+    needs: build
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All jobs of the build matrix passed
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The build matrix has the result $RESULT, not success."
+            exit 1
+          fi
+
+  quickstart:
+    name: Quickstart on a clean runner
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The quickstart of README.md builds for iOS
+        run: scripts/quickstart-check.sh
+
+  # The end-to-end tests of the sample app on the iOS simulator (SDK plan, section
+  # 5.3). GitHub-hosted macOS runners have no service containers: the job starts the
+  # darwin_arm64 server binary of an oathid/oathid release after a check of its
+  # cosign signature, PostgreSQL 17 (Homebrew) and Mailpit. The matrix has the
+  # current and the previous server release, with Xcode 26.6 and Xcode 27.2. The job
+  # names do not have the server version, thus a new server release does not change
+  # the required checks.
+  e2e:
+    name: End-to-end tests (Xcode ${{ matrix.xcode }}, server ${{ matrix.server }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-26, xcode-27]
+        server: [current, previous]
+        include:
+          - runner: macos-26
+            xcode: "26.6"
+          - runner: xcode-27
+            xcode: "27.2"
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Server release (${{ matrix.server }})
+        id: server
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(scripts/e2e/server-version.sh "${{ matrix.server }}")
+          echo "oathid $version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Start the test stack (oathid, PostgreSQL 17, Mailpit)
+        env:
+          VERSION: ${{ steps.server.outputs.version }}
+        run: |
+          scripts/e2e/stack.sh start "$VERSION"
+          scripts/e2e/stack.sh configure
+      - name: Hosted unit tests and UI tests of the sample app
+        run: scripts/e2e/test-app.sh "iPhone 17"
+      - name: Stop the test stack
+        if: always()
+        run: scripts/e2e/stack.sh stop
+      - name: Upload the test results and the logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-xcode-${{ matrix.xcode }}-server-${{ matrix.server }}
+          path: |
+            test-results/*.xcresult
+            .e2e/logs/
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # A stable name for the ruleset, as "Build and unit tests" for the build matrix.
+  e2e-result:
+    name: End-to-end tests
+    needs: e2e
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - name: All jobs of the end-to-end matrix passed
+        env:
+          RESULT: ${{ needs.e2e.result }}
+        run: |
+          if [ "$RESULT" != success ]; then
+            echo "::error::The end-to-end matrix has the result $RESULT, not success."
+            exit 1
+          fi

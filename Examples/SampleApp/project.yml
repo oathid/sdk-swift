@@ -1,0 +1,88 @@
+# The Xcode project of the sample app. XcodeGen (MIT) makes SampleApp.xcodeproj from
+# this file. After a change of this file, run in this folder:
+#
+#   xcodegen generate
+#
+# and commit the project together with this file. CI does not run XcodeGen.
+name: SampleApp
+options:
+  bundleIdPrefix: dev.oathid
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    SWIFT_STRICT_CONCURRENCY: complete
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "-"
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  OathID:
+    path: ../..
+targets:
+  SampleApp:
+    type: application
+    platform: iOS
+    sources: [SampleApp]
+    dependencies:
+      - package: OathID
+        product: OathID
+      # Only for the end-to-end tests: the software passkey authenticator. An app for
+      # persons does not add OathIDTesting.
+      - package: OathID
+        product: OathIDTesting
+    info:
+      path: SampleApp/Info.plist
+      properties:
+        CFBundleDisplayName: OathID Sample
+        UILaunchScreen: {}
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        # The test stack uses plain HTTP on localhost.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.oathid.sample
+        CODE_SIGN_ENTITLEMENTS: SampleApp/SampleApp.entitlements
+  SampleAppTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [SampleAppTests]
+    dependencies:
+      - target: SampleApp
+      - package: OathID
+        product: OathID
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.oathid.sample.tests
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/SampleApp.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/SampleApp"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        GENERATE_INFOPLIST_FILE: YES
+  SampleAppUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    deploymentTarget: "17.0"
+    sources: [SampleAppUITests]
+    dependencies:
+      - target: SampleApp
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: dev.oathid.sample.uitests
+        # XCUIElement is isolated to the main actor. The UI tests run on the main
+        # thread, thus they use the Swift 5 mode.
+        SWIFT_VERSION: "5.0"
+        SWIFT_STRICT_CONCURRENCY: minimal
+        TEST_TARGET_NAME: SampleApp
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  SampleApp:
+    build:
+      targets:
+        SampleApp: all
+    test:
+      targets:
+        - SampleAppTests
+        - SampleAppUITests

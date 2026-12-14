@@ -9,38 +9,47 @@ import Foundation
 public protocol OathIDError: Error, Sendable {
   var code: String { get }
   var traceID: String? { get }
+  /// The HTTP status of the response, or `nil` for an error without a response.
+  var status: Int? { get }
+}
+
+extension OathIDError {
+  public var status: Int? { nil }
 }
 
 /// The server returned a problem (RFC 9457) or an OAuth error that the SDK has no
 /// other type for.
 public struct ProblemError: OathIDError, CustomStringConvertible {
-  public let status: Int
+  public let httpStatus: Int
+  public var status: Int? { httpStatus }
   public let problem: Problem
   public let code: String
   public let traceID: String?
 
   init(status: Int, problem: Problem, fallbackTraceID: String?) {
-    self.status = status
+    self.httpStatus = status
     self.problem = problem
     self.code = problem.code ?? "http_\(status)"
     self.traceID = problem.traceID ?? fallbackTraceID
   }
 
-  public var description: String { "ProblemError(\(status), \(code))" }
+  public var description: String { "ProblemError(\(httpStatus), \(code))" }
 }
 
 /// `409 step_mismatch`: the step of the submit is not the current step. Read the flow
 /// again with ``OathIDClient/reload(_:)``.
 public struct StepMismatchError: OathIDError {
-  public let code = "step_mismatch"
+  public let code: String
   public let traceID: String?
+  public let status: Int?
   public let problem: Problem
 }
 
 /// `410 flow_expired`: the flow expired. Start a new flow.
 public struct FlowExpiredError: OathIDError {
-  public let code = "flow_expired"
+  public let code: String
   public let traceID: String?
+  public let status: Int?
   public let problem: Problem
 }
 
@@ -48,6 +57,7 @@ public struct FlowExpiredError: OathIDError {
 public struct RateLimitedError: OathIDError {
   public let code: String
   public let traceID: String?
+  public let status: Int?
   /// The wait time from the `Retry-After` header, in seconds, if the server sent it.
   public let retryAfter: Int?
   public let problem: Problem
@@ -56,8 +66,9 @@ public struct RateLimitedError: OathIDError {
 /// `429 email_code_locked`: too many incorrect email codes for the address. Release 0.1
 /// of the server only. A passkey sign-in stays possible.
 public struct EmailCodeLockedError: OathIDError {
-  public let code = "email_code_locked"
+  public let code: String
   public let traceID: String?
+  public let status: Int?
   /// The wait time from the `Retry-After` header, in seconds, if the server sent it.
   public let retryAfter: Int?
   public let problem: Problem
@@ -66,21 +77,33 @@ public struct EmailCodeLockedError: OathIDError {
 /// `403 reauthentication_required`: the request needs a recent sign-in. Start a
 /// `step_up` flow with ``maxAge``.
 public struct ReauthenticationRequiredError: OathIDError {
-  public let code = "reauthentication_required"
+  public let code: String
   public let traceID: String?
+  public let status: Int?
   /// The `max_age` member of the problem, in seconds, if the server sent it.
   public let maxAge: Int?
   public let problem: Problem
 }
 
 /// The session ended: the refresh failed with `invalid_grant`, or the server refused the
-/// access token and the refresh. The SDK removed the tokens from the store. Start a new
-/// sign-in.
+/// access token and the refresh. Then the SDK removed the tokens from the store: start a
+/// new sign-in. For `invalid_grant` of an authorization code (a sign-in or a step-up),
+/// the SDK keeps the tokens of an earlier session.
+///
+/// ``code`` is the code of the server response, for example `invalid_grant` or
+/// `unauthenticated`, or a code of the SDK: `no_session` (the app is not signed in),
+/// `no_refresh_token` (the session has no refresh token) or `signed_out` (a sign-out
+/// occurred during the request).
 public struct SessionEndedError: OathIDError {
-  public let code = "session_ended"
+  public let code: String
   public let traceID: String?
-  /// The code of the server response, for example `invalid_grant`, if there is one.
-  public let cause: String?
+  public let status: Int?
+
+  public init(code: String, traceID: String? = nil, status: Int? = nil) {
+    self.code = code
+    self.traceID = traceID
+    self.status = status
+  }
 }
 
 /// An API of the enterprise returned the challenge `insufficient_user_authentication`
@@ -88,10 +111,18 @@ public struct SessionEndedError: OathIDError {
 public struct StepUpRequiredError: OathIDError {
   public let code = "insufficient_user_authentication"
   public let traceID: String?
+  public let status: Int?
   /// The `acr_values` of the challenge, in the sequence of preference.
   public let acrValues: [String]
   /// The `max_age` of the challenge, in seconds.
   public let maxAge: Int?
+
+  public init(acrValues: [String], maxAge: Int?, traceID: String? = nil, status: Int? = 401) {
+    self.acrValues = acrValues
+    self.maxAge = maxAge
+    self.traceID = traceID
+    self.status = status
+  }
 }
 
 /// The request did not get a response, for example because the network is down.
@@ -188,26 +219,42 @@ enum ErrorMapping {
     let resolved = problem ?? Problem(status: status, code: nil, traceID: nil)
     let traceID = resolved.traceID ?? fallbackTraceID
     let retryAfter = RetryAfter.seconds(header(headers, "Retry-After"))
+    // The code of the response, else "http_" and the status (contract vectors).
+    let code = resolved.code ?? "http_\(status)"
     switch resolved.code {
     case "step_mismatch":
-      return StepMismatchError(traceID: traceID, problem: resolved)
+      return StepMismatchError(code: code, traceID: traceID, status: status, problem: resolved)
     case "flow_expired":
-      return FlowExpiredError(traceID: traceID, problem: resolved)
+      return FlowExpiredError(code: code, traceID: traceID, status: status, problem: resolved)
     case "reauthentication_required":
-      return ReauthenticationRequiredError(traceID: traceID, maxAge: resolved.maxAge, problem: resolved)
+      return ReauthenticationRequiredError(
+        code: code, traceID: traceID, status: status, maxAge: resolved.maxAge, problem: resolved)
     case "email_code_locked":
-      return EmailCodeLockedError(traceID: traceID, retryAfter: retryAfter, problem: resolved)
+      return EmailCodeLockedError(
+        code: code, traceID: traceID, status: status, retryAfter: retryAfter, problem: resolved)
     case "rate_limited":
       return RateLimitedError(
-        code: "rate_limited", traceID: traceID, retryAfter: retryAfter, problem: resolved)
+        code: code, traceID: traceID, status: status, retryAfter: retryAfter, problem: resolved)
     case nil where status == 410:
-      return FlowExpiredError(traceID: traceID, problem: resolved)
+      return FlowExpiredError(code: code, traceID: traceID, status: status, problem: resolved)
     case nil where status == 429:
       return RateLimitedError(
-        code: "rate_limited", traceID: traceID, retryAfter: retryAfter, problem: resolved)
+        code: code, traceID: traceID, status: status, retryAfter: retryAfter, problem: resolved)
     default:
       return ProblemError(status: status, problem: resolved, fallbackTraceID: fallbackTraceID)
     }
+  }
+
+  /// The typed error for a response of the token endpoint (RFC 6749, section 5.2):
+  /// `invalid_grant` gives ``SessionEndedError``.
+  static func tokenError(status: Int, body: Data, headers: [AnyHashable: Any], fallbackTraceID: String?)
+    -> any OathIDError
+  {
+    let error = self.error(status: status, body: body, headers: headers, fallbackTraceID: fallbackTraceID)
+    if error.code == "invalid_grant" {
+      return SessionEndedError(code: "invalid_grant", traceID: error.traceID, status: status)
+    }
+    return error
   }
 
   /// The value of a header, with a name that ignores the case.

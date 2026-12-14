@@ -110,7 +110,7 @@ struct SessionTests {
     await #expect {
       try await oathid.session.accessToken()
     } throws: { error in
-      (error as? SessionEndedError)?.cause == "invalid_grant"
+      (error as? SessionEndedError)?.code == "invalid_grant"
     }
     #expect(try store.read(tokensKey) == nil)
     #expect(await oathid.session.isSignedIn == false)

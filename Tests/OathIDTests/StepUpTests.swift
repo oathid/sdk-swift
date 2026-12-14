@@ -81,7 +81,7 @@ struct StepUpTests {
     let oathid = OathIDClient(
       configuration: Fixtures.configuration, store: store, transport: transport, logSink: NoLogSink())
     _ = try await oathid.stepUp(
-      for: StepUpRequiredError(traceID: nil, acrValues: ["urn:oathid:aal2"], maxAge: 60))
+      for: StepUpRequiredError(acrValues: ["urn:oathid:aal2"], maxAge: 60))
     let request = try #require(transport.requests("POST", "/v1/flows").first)
     #expect(request.value(forHTTPHeaderField: "Authorization") == "Bearer at_1")
     #expect(request.jsonBody["type"] as? String == "step_up")

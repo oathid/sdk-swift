@@ -44,6 +44,14 @@ stops a commit that contains it.
 | `scripts/hooks/license-check.sh` | Examines the licenses of the dependencies |
 | `scripts/sync-api.sh [<ref>]` | Copies the contract of `oathid/oathid` into `openapi/` |
 | `scripts/check-api.sh` | Examines that `openapi/` agrees with `openapi/SOURCE` |
+| `scripts/e2e/stack.sh start <version>` | Starts the test stack: an oathid release, PostgreSQL 17 and Mailpit |
+| `scripts/e2e/stack.sh configure` | Sets the risk policy and the WebAuthn origins of the test tenant |
+| `scripts/e2e/test-app.sh` | Runs the tests of the sample app on the iOS simulator, also the end-to-end tests |
+| `scripts/e2e/stack.sh stop` | Stops the test stack |
+| `scripts/quickstart-check.sh` | Builds the quickstart of `README.md` for iOS |
+
+The test stack operates without Docker. On a computer with Docker, `E2E_POSTGRES=docker`
+starts PostgreSQL in a container with its data on tmpfs.
 
 ## Code rules
 
@@ -68,7 +76,9 @@ lefthook runs these hooks (`lefthook.yml`):
 | `pre-push` | Build and unit tests on the host, license check, changelog fragments |
 
 CI runs the same checks again, because a person can skip a hook. CI also runs the unit
-tests on the iOS simulator with Xcode 26.6 and Xcode 27.2.
+tests on the iOS simulator with Xcode 26.6 and Xcode 27.2. The end-to-end tests run the
+sample app against the current and the previous server release, with the two Xcode
+versions. A failure stops the release.
 
 ## Developer Certificate of Origin (DCO)
 
