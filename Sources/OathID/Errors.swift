@@ -86,8 +86,9 @@ public struct ReauthenticationRequiredError: OathIDError {
 }
 
 /// The session ended: the refresh failed with `invalid_grant`, or the server refused the
-/// access token and the refresh. The SDK removed the tokens from the store. Start a new
-/// sign-in.
+/// access token and the refresh. Then the SDK removed the tokens from the store: start a
+/// new sign-in. For `invalid_grant` of an authorization code (a sign-in or a step-up),
+/// the SDK keeps the tokens of an earlier session.
 ///
 /// ``code`` is the code of the server response, for example `invalid_grant` or
 /// `unauthenticated`, or a code of the SDK: `no_session` (the app is not signed in),
