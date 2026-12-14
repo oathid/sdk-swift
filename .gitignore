@@ -29,3 +29,6 @@ test-results/
 .DS_Store
 .idea/
 .vscode/
+
+# The state of the end-to-end test stack (scripts/e2e/stack.sh)
+.e2e/

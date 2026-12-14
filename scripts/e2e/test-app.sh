@@ -1,0 +1,45 @@
+#!/bin/sh
+# Builds the sample app and runs its tests on the iOS simulator (issue #7):
+#   1. The hosted unit tests (SampleAppTests): the Keychain store in an app.
+#   2. The UI tests (SampleAppUITests): each flow against the test stack of
+#      scripts/e2e/stack.sh.
+#
+#   scripts/e2e/test-app.sh [<simulator name>]   (default: iPhone 17)
+#
+# The variable DEVELOPER_DIR selects the Xcode. The result bundles go to
+# test-results/. The variable E2E_ONLY gives one test, for example
+# SampleAppUITests/FlowE2ETests/testSignUpWithAnEmailCode.
+set -eu
+root=$(cd "$(dirname "$0")/../.." && pwd)
+device=${1:-iPhone 17}
+project="$root/Examples/SampleApp/SampleApp.xcodeproj"
+results="$root/test-results"
+derived="$results/DerivedData"
+destination="platform=iOS Simulator,name=$device,OS=latest"
+mkdir -p "$results"
+rm -rf "$results/app-unit.xcresult" "$results/app-ui.xcresult"
+
+xcodebuild build-for-testing -project "$project" -scheme SampleApp -destination "$destination" \
+  -derivedDataPath "$derived" -quiet
+
+status=0
+xcodebuild test-without-building -project "$project" -scheme SampleApp -destination "$destination" \
+  -derivedDataPath "$derived" -only-testing:SampleAppTests \
+  -resultBundlePath "$results/app-unit.xcresult" -quiet || status=1
+
+TEST_RUNNER_OATHID_ISSUER=${OATHID_ISSUER:-http://localhost:8000} \
+  TEST_RUNNER_MAILPIT_URL=${MAILPIT_URL:-http://127.0.0.1:8025} \
+  xcodebuild test-without-building -project "$project" -scheme SampleApp -destination "$destination" \
+  -derivedDataPath "$derived" -only-testing:"${E2E_ONLY:-SampleAppUITests}" \
+  -resultBundlePath "$results/app-ui.xcresult" -quiet || status=1
+
+for bundle in app-unit app-ui; do
+  xcrun xcresulttool get test-results summary --path "$results/$bundle.xcresult" |
+    jq -r --arg b "$bundle" '"\($b): \(.result), \(.passedTests) passed, \(.failedTests) failed, \(.skippedTests) skipped"'
+  skipped=$(xcrun xcresulttool get test-results summary --path "$results/$bundle.xcresult" | jq '.skippedTests')
+  if [ "$skipped" -ne 0 ]; then
+    echo "test-app: $bundle has $skipped skipped tests. The end-to-end gate permits no skip." >&2
+    status=1
+  fi
+done
+exit "$status"
