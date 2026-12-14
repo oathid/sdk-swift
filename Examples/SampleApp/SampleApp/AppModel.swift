@@ -48,7 +48,8 @@ final class AppModel: ObservableObject {
   /// The window of the app, for the system sheet of a passkey ceremony.
   private static func keyWindow() -> ASPresentationAnchor {
     let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
-    return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? ASPresentationAnchor()
+    let windows = scenes.filter { $0.activationState == .foregroundActive }.flatMap(\.windows)
+    return windows.first { $0.isKeyWindow } ?? windows.first ?? ASPresentationAnchor()
   }
 
   /// Reads the session and continues an active flow after a restart of the app.
