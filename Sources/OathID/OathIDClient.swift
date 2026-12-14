@@ -30,9 +30,21 @@ public final class OathIDClient: Sendable {
   ///   - transport: The HTTP layer.
   ///   - logSink: The receiver of the log events. The events contain no personal data,
   ///     no codes and no tokens.
-  public init(
+  public convenience init(
     configuration: OathIDConfiguration, store: any SecureStore = KeychainStore(),
     transport: any HTTPTransport = URLSessionTransport(), logSink: any LogSink = OSLogSink()
+  ) {
+    self.init(
+      configuration: configuration, store: store, transport: transport, logSink: logSink,
+      makeSecrets: FlowSecrets.random, deviceLocale: { DeviceLocale.preferred() })
+  }
+
+  /// The initializer with the sources of the random values and of the device locale. The
+  /// contract tests give fixed values.
+  init(
+    configuration: OathIDConfiguration, store: any SecureStore, transport: any HTTPTransport,
+    logSink: any LogSink, makeSecrets: @escaping @Sendable () throws -> FlowSecrets,
+    deviceLocale: @escaping @Sendable () -> String?
   ) {
     self.configuration = configuration
     self.log = logSink
@@ -42,7 +54,9 @@ public final class OathIDClient: Sendable {
     self.discovery = Discovery(api: api, issuer: configuration.issuerString)
     self.session = Session(
       configuration: configuration, api: api, discovery: discovery, store: store, log: logSink)
-    self.flows = FlowEngine(configuration: configuration, api: api, store: store, log: logSink)
+    self.flows = FlowEngine(
+      configuration: configuration, api: api, store: store, log: logSink, makeSecrets: makeSecrets,
+      deviceLocale: deviceLocale)
   }
 
   /// Starts a flow in native mode.
@@ -180,7 +194,7 @@ public final class OathIDClient: Sendable {
         return try await request(fresh)
       } catch let error as ProblemError where error.status == 401 {
         try? await session.clear()
-        throw SessionEndedError(traceID: error.traceID, cause: "unauthenticated")
+        throw SessionEndedError(code: "unauthenticated", traceID: error.traceID, status: 401)
       }
     }
   }
@@ -195,7 +209,7 @@ public final class OathIDClient: Sendable {
       log.info("flow.code_already_sent", .flowID(flow.id))
       return flow
     }
-    guard state == context.state else {
+    guard (state ?? "") == context.state else {
       try? await flows.finish(flow)
       log.error("flow.state_mismatch", .flowID(flow.id))
       throw ClientError(.stateMismatch, traceID: context.traceID)

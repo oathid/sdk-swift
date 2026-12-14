@@ -108,13 +108,15 @@ struct ErrorModelTests {
     let problem = Problem(status: 400, code: "x", traceID: "t")
     let errors: [any OathIDError] = [
       ProblemError(status: 400, problem: problem, fallbackTraceID: nil),
-      StepMismatchError(traceID: "t", problem: problem),
-      FlowExpiredError(traceID: "t", problem: problem),
-      RateLimitedError(code: "rate_limited", traceID: "t", retryAfter: 1, problem: problem),
-      EmailCodeLockedError(traceID: "t", retryAfter: 1, problem: problem),
-      ReauthenticationRequiredError(traceID: "t", maxAge: 1, problem: problem),
-      SessionEndedError(traceID: "t", cause: "invalid_grant"),
-      StepUpRequiredError(traceID: "t", acrValues: ["a"], maxAge: nil),
+      StepMismatchError(code: "step_mismatch", traceID: "t", status: 409, problem: problem),
+      FlowExpiredError(code: "flow_expired", traceID: "t", status: 410, problem: problem),
+      RateLimitedError(code: "rate_limited", traceID: "t", status: 429, retryAfter: 1, problem: problem),
+      EmailCodeLockedError(
+        code: "email_code_locked", traceID: "t", status: 429, retryAfter: 1, problem: problem),
+      ReauthenticationRequiredError(
+        code: "reauthentication_required", traceID: "t", status: 403, maxAge: 1, problem: problem),
+      SessionEndedError(code: "invalid_grant", traceID: "t", status: 400),
+      StepUpRequiredError(acrValues: ["a"], maxAge: nil, traceID: "t"),
       NetworkError(traceID: "t", urlErrorCode: nil),
     ]
     let codes = errors.map(\.code)
@@ -122,7 +124,7 @@ struct ErrorModelTests {
       codes == [
         "x", "step_mismatch", "flow_expired", "rate_limited", "email_code_locked",
         "reauthentication_required",
-        "session_ended", "insufficient_user_authentication", "network_error",
+        "invalid_grant", "insufficient_user_authentication", "network_error",
       ])
     #expect(errors.allSatisfy { $0.traceID == "t" })
     #expect(PasskeyError(.cancelled).code == "passkey_cancelled")

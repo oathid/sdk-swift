@@ -65,7 +65,7 @@ public actor Session {
   ///   with `invalid_grant`. ``NetworkError`` if the refresh did not get a response.
   public func accessToken() async throws -> String {
     guard let current = try loadTokens() else {
-      throw SessionEndedError(traceID: nil, cause: "no_session")
+      throw SessionEndedError(code: "no_session", traceID: nil)
     }
     if current.expiresAt.timeIntervalSince(now()) > configuration.refreshMargin {
       return current.accessToken
@@ -179,11 +179,12 @@ public actor Session {
       (data, response) = try await sendWithToken(request, token: fresh)
       if response.statusCode == 401, !isStepUpChallenge(response) {
         try? clear()
-        throw SessionEndedError(traceID: nil, cause: "unauthenticated")
+        throw SessionEndedError(code: "unauthenticated", status: 401)
       }
     }
     if let challenge = StepUpChallenge.parse(response) {
-      throw StepUpRequiredError(traceID: nil, acrValues: challenge.acrValues, maxAge: challenge.maxAge)
+      throw StepUpRequiredError(
+        acrValues: challenge.acrValues, maxAge: challenge.maxAge, status: response.statusCode)
     }
     return (data, response)
   }
@@ -210,7 +211,7 @@ public actor Session {
     }
     let response = try await api.sendForm(url: endpoint, form: form, traceID: traceID)
     guard response.status == 200 else {
-      let error = response.error()
+      let error = response.tokenError()
       log.error("session.code_exchange_failed", .status(response.status), .errorCode(error.code))
       throw error
     }
@@ -255,8 +256,10 @@ public actor Session {
       response = try await api.send(method: method, url: url, headers: ["Authorization": "Bearer \(fresh)"])
       if response.status == 401 {
         try? clear()
-        log.error("session.ended", .errorCode("unauthenticated"), .traceID(response.traceID))
-        throw SessionEndedError(traceID: response.traceID, cause: "unauthenticated")
+        // The code and the trace ID of the problem, else of the request.
+        let problem = response.error()
+        log.error("session.ended", .errorCode(problem.code), .traceID(response.traceID))
+        throw SessionEndedError(code: problem.code, traceID: problem.traceID, status: 401)
       }
     }
     return response
@@ -275,12 +278,12 @@ public actor Session {
   private func performRefresh() async throws -> TokenSet {
     let startGeneration = generation
     guard let current = try loadTokens() else {
-      throw SessionEndedError(traceID: nil, cause: "no_session")
+      throw SessionEndedError(code: "no_session", traceID: nil)
     }
     guard let refreshToken = current.refreshToken else {
       try clear()
       log.info("session.ended", .errorCode("no_refresh_token"))
-      throw SessionEndedError(traceID: nil, cause: "no_refresh_token")
+      throw SessionEndedError(code: "no_refresh_token", traceID: nil)
     }
     let document = try await discovery.get()
     guard let endpoint = URL(string: document.tokenEndpoint) else {
@@ -294,11 +297,11 @@ public actor Session {
         ("client_id", configuration.clientID),
       ])
     guard response.status == 200 else {
-      let error = response.error()
-      if error.code == "invalid_grant" {
+      let error = response.tokenError()
+      if error is SessionEndedError {
         try clear()
         log.info("session.ended", .errorCode("invalid_grant"), .traceID(response.traceID))
-        throw SessionEndedError(traceID: response.traceID, cause: "invalid_grant")
+        throw SessionEndedError(code: "invalid_grant", traceID: response.traceID, status: response.status)
       }
       log.error("session.refresh_failed", .status(response.status), .errorCode(error.code))
       throw error
@@ -307,7 +310,7 @@ public actor Session {
     let next = try tokenSet(from: body, nonce: nil, previous: current, traceID: response.traceID)
     guard generation == startGeneration else {
       // A sign-out removed the tokens during the request.
-      throw SessionEndedError(traceID: response.traceID, cause: "signed_out")
+      throw SessionEndedError(code: "signed_out", traceID: response.traceID)
     }
     // The store first: if the write fails, the app does not get the new access token.
     try save(next)

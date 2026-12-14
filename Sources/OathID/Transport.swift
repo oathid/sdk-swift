@@ -72,6 +72,11 @@ struct APIResponse: Sendable {
   func error() -> any OathIDError {
     ErrorMapping.error(status: status, body: data, headers: headers, fallbackTraceID: traceID)
   }
+
+  /// The typed error of a response of the token endpoint.
+  func tokenError() -> any OathIDError {
+    ErrorMapping.tokenError(status: status, body: data, headers: headers, fallbackTraceID: traceID)
+  }
 }
 
 /// The requests to the server: the URLs, the common headers, the logs and the errors
@@ -100,7 +105,7 @@ struct APIClient: Sendable {
     var request = URLRequest(url: url)
     request.httpMethod = method
     request.httpBody = body
-    request.setValue("application/json, application/problem+json", forHTTPHeaderField: "Accept")
+    request.setValue("application/json", forHTTPHeaderField: "Accept")
     request.setValue(Trace.traceparent(traceID: traceID), forHTTPHeaderField: "traceparent")
     if let acceptLanguage {
       request.setValue(acceptLanguage, forHTTPHeaderField: "Accept-Language")

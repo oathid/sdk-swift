@@ -75,17 +75,40 @@ struct FlowContext: Codable, Sendable, Equatable {
   }
 }
 
+/// The secret values of a flow start: the PKCE verifier, `state` and `nonce`. The
+/// default comes from the random source of the platform. A contract test gives fixed
+/// values.
+struct FlowSecrets: Sendable {
+  let verifier: String
+  let state: String?
+  let nonce: String?
+
+  static func random() throws -> FlowSecrets {
+    FlowSecrets(verifier: try PKCE.make().verifier, state: try Random.token(16), nonce: try Random.token(16))
+  }
+}
+
+/// The values that a start of each flow type sends (contract vectors, requests.json):
+/// - A flow with an authorization code (`sign_in`, `registration`, `recovery`,
+///   `step_up`): PKCE, `state`, `nonce`, the scope and the redirect URI.
+/// - `verification`: PKCE only. The result is a redirect.
+/// - `settings`: no PKCE. The flow belongs to the session, and gives no code.
+enum StartValues {
+  static func sendsPKCE(_ type: FlowType) -> Bool { type != .settings }
+  static func sendsCodeParameters(_ type: FlowType) -> Bool { type != .settings && type != .verification }
+}
+
 /// The body of `POST /v1/flows` in native mode.
 struct StartFlowBody: Encodable {
   let type: String
   let mode = "native"
   let clientID: String
   let locale: String?
-  let codeChallenge: String
-  let codeChallengeMethod: String
-  let scope: String
-  let state: String
-  let nonce: String
+  let codeChallenge: String?
+  let codeChallengeMethod: String?
+  let scope: String?
+  let state: String?
+  let nonce: String?
   let redirectURI: String?
   let acrValues: String?
   let maxAge: Int?
@@ -118,11 +141,20 @@ actor FlowEngine {
   private let log: any LogSink
   private var cache: [String: FlowContext] = [:]
 
-  init(configuration: OathIDConfiguration, api: APIClient, store: any SecureStore, log: any LogSink) {
+  private let makeSecrets: @Sendable () throws -> FlowSecrets
+  private let deviceLocale: @Sendable () -> String?
+
+  init(
+    configuration: OathIDConfiguration, api: APIClient, store: any SecureStore, log: any LogSink,
+    makeSecrets: @escaping @Sendable () throws -> FlowSecrets = FlowSecrets.random,
+    deviceLocale: @escaping @Sendable () -> String? = { DeviceLocale.preferred() }
+  ) {
     self.configuration = configuration
     self.api = api
     self.store = store
     self.log = log
+    self.makeSecrets = makeSecrets
+    self.deviceLocale = deviceLocale
   }
 
   // MARK: Flow requests
@@ -133,20 +165,21 @@ actor FlowEngine {
     if let previous = try loadContext(type: type.rawValue) {
       await cancelQuietly(previous, accessToken: accessToken)
     }
-    let pkce = try PKCE.make()
-    let state = try Random.token(16)
-    let nonce = try Random.token(16)
+    let secrets = try makeSecrets()
+    let pkce = PKCE(verifier: secrets.verifier)
+    let withPKCE = StartValues.sendsPKCE(type)
+    let withCode = StartValues.sendsCodeParameters(type)
     let traceID = Trace.newTraceID()
     let body = StartFlowBody(
       type: type.rawValue,
       clientID: configuration.clientID,
-      locale: options.locale ?? configuration.locale ?? DeviceLocale.preferred(),
-      codeChallenge: pkce.challenge,
-      codeChallengeMethod: pkce.method,
-      scope: (options.scopes ?? configuration.scopes).joined(separator: " "),
-      state: state,
-      nonce: nonce,
-      redirectURI: configuration.redirectURI,
+      locale: options.locale ?? configuration.locale ?? deviceLocale(),
+      codeChallenge: withPKCE ? pkce.challenge : nil,
+      codeChallengeMethod: withPKCE ? pkce.method : nil,
+      scope: withCode ? (options.scopes ?? configuration.scopes).joined(separator: " ") : nil,
+      state: withCode ? secrets.state : nil,
+      nonce: withCode ? secrets.nonce : nil,
+      redirectURI: withCode ? configuration.redirectURI : nil,
       acrValues: options.acrValues.isEmpty ? nil : options.acrValues.joined(separator: " "),
       maxAge: options.maxAge)
     var headers: [String: String] = [:]
@@ -168,8 +201,9 @@ actor FlowEngine {
     }
     let context = FlowContext(
       flowID: flow.id, flowType: type.rawValue, flowToken: flowToken, codeVerifier: pkce.verifier,
-      state: state, nonce: nonce, redirectURI: configuration.redirectURI, expiresAt: flow.expiresAt,
-      traceID: traceID)
+      state: secrets.state ?? "", nonce: secrets.nonce ?? "",
+      redirectURI: withCode ? configuration.redirectURI : nil,
+      expiresAt: flow.expiresAt, traceID: traceID)
     try saveContext(context)
     log.info("flow.started", .flowID(flow.id), .flowType(type.rawValue), .step(flow.step?.name ?? ""))
     return flow
@@ -216,7 +250,9 @@ actor FlowEngine {
       method: "POST", url: api.url("/v1/flows/\(pathEscape(flow.id))/submit"),
       json: SubmitBody(step: step.name, values: values),
       headers: headers(context, accessToken: accessToken), traceID: context.traceID)
-    if response.status == 200 || (response.status == 400 && !response.isProblem) {
+    if (200..<300).contains(response.status) && response.status != 204
+      || (response.status == 400 && !response.isProblem)
+    {
       let next: Flow
       do {
         next = try api.decode(Flow.self, from: response)
@@ -226,7 +262,7 @@ actor FlowEngine {
       }
       try afterResponse(next, context: context)
       log.info(
-        response.status == 200 ? "flow.step_done" : "flow.step_invalid", .flowID(next.id),
+        response.status == 400 ? "flow.step_invalid" : "flow.step_done", .flowID(next.id),
         .step(step.name), .status(response.status), .result(next.result?.type ?? ""))
       return next
     }
@@ -305,7 +341,7 @@ actor FlowEngine {
     let response = try await api.send(
       method: "GET", url: api.url("/v1/flows/\(pathEscape(context.flowID))"),
       headers: headers(context, accessToken: accessToken), traceID: context.traceID)
-    guard response.status == 200 else {
+    guard (200..<300).contains(response.status), response.status != 204 else {
       let error = response.error()
       if error is FlowExpiredError || response.status == 404 {
         try deleteContext(type: context.flowType)

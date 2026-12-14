@@ -1,6 +1,6 @@
 # The source of the copy of the contract in this folder. Do not change it by hand: run scripts/sync-api.sh.
 repository: oathid/oathid
-ref: v0.9.2
-commit: 71617e167a92389831e6e81765ffb7aa2c864487
-paths: api/openapi
+ref: v0.11.0
+commit: b1ed08e644d8142f29dfd384f06f023717e70ac8
+paths: api/openapi api/vectors
 files: admin.yaml events.yaml flow.yaml hooks.yaml
