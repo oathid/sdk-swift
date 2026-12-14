@@ -189,6 +189,9 @@ class E2ETestCase: XCTestCase {
     }
     XCTAssertEqual(
       field.value as? String, text, "The field \(id) has a different value.", file: file, line: line)
+    // Close the keyboard: it can cover the buttons of the step.
+    let done = app.buttons["keyboard.done"].firstMatch
+    if done.exists { done.tap() }
   }
 
   func label(_ id: String) -> String? {
