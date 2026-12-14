@@ -32,6 +32,16 @@ let package = Package(
 )
 MANIFEST
 cd "$work"
-xcodebuild build -scheme Quickstart -destination 'generic/platform=iOS Simulator' -quiet \
-  -derivedDataPath "$work/.build/xcode" SWIFT_TREAT_WARNINGS_AS_ERRORS=YES
-echo "quickstart-check: the quickstart of README.md builds for iOS."
+# SWIFT_TREAT_WARNINGS_AS_ERRORS also applies to the package OathID, and Xcode 26
+# refuses it there. Thus the script finds the warnings of the quickstart in the log.
+if ! xcodebuild build -scheme Quickstart -destination 'generic/platform=iOS Simulator' \
+  -derivedDataPath "$work/.build/xcode" >"$work/build.log" 2>&1; then
+  grep -E 'error:' "$work/build.log" >&2 || tail -n 40 "$work/build.log" >&2
+  echo "quickstart-check: the quickstart of README.md does not build." >&2
+  exit 1
+fi
+if grep -E 'Quickstart\.swift:[0-9]+:[0-9]+: warning:' "$work/build.log" >&2; then
+  echo "quickstart-check: the quickstart of README.md has warnings." >&2
+  exit 1
+fi
+echo "quickstart-check: the quickstart of README.md builds for iOS without warnings."
