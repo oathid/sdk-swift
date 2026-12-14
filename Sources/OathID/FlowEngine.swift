@@ -37,6 +37,42 @@ struct FlowContext: Codable, Sendable, Equatable {
   let redirectURI: String?
   let expiresAt: Date
   let traceID: String
+  /// True after the SDK sent the authorization code to the token endpoint. A code works
+  /// one time: the server revokes the session when a used code comes back.
+  var codeSent: Bool = false
+
+  enum CodingKeys: String, CodingKey {
+    case flowID, flowType, flowToken, codeVerifier, state, nonce, redirectURI, expiresAt, traceID, codeSent
+  }
+
+  init(
+    flowID: String, flowType: String, flowToken: String, codeVerifier: String, state: String, nonce: String,
+    redirectURI: String?, expiresAt: Date, traceID: String
+  ) {
+    self.flowID = flowID
+    self.flowType = flowType
+    self.flowToken = flowToken
+    self.codeVerifier = codeVerifier
+    self.state = state
+    self.nonce = nonce
+    self.redirectURI = redirectURI
+    self.expiresAt = expiresAt
+    self.traceID = traceID
+  }
+
+  init(from decoder: Decoder) throws {
+    let container = try decoder.container(keyedBy: CodingKeys.self)
+    flowID = try container.decode(String.self, forKey: .flowID)
+    flowType = try container.decode(String.self, forKey: .flowType)
+    flowToken = try container.decode(String.self, forKey: .flowToken)
+    codeVerifier = try container.decode(String.self, forKey: .codeVerifier)
+    state = try container.decode(String.self, forKey: .state)
+    nonce = try container.decode(String.self, forKey: .nonce)
+    redirectURI = try container.decodeIfPresent(String.self, forKey: .redirectURI)
+    expiresAt = try container.decode(Date.self, forKey: .expiresAt)
+    traceID = try container.decode(String.self, forKey: .traceID)
+    codeSent = try container.decodeIfPresent(Bool.self, forKey: .codeSent) ?? false
+  }
 }
 
 /// The body of `POST /v1/flows` in native mode.
@@ -155,6 +191,9 @@ actor FlowEngine {
     } catch is FlowExpiredError {
       try deleteContext(type: type.rawValue)
       return nil
+    } catch let error as ProblemError where error.status == 404 {
+      // The server has no flow with this ID: get() removed the state.
+      return nil
     }
   }
 
@@ -223,6 +262,15 @@ actor FlowEngine {
   /// result.
   func context(for flow: Flow) throws -> FlowContext {
     try requireContext(flow)
+  }
+
+  /// Records in the store that the SDK sends the authorization code of the flow now.
+  /// The store must have this record before the token request: after a stop of the app
+  /// during the request, ``OathIDClient/resume(_:)`` does not send the code again.
+  func markCodeSent(_ flow: Flow) throws {
+    var context = try requireContext(flow)
+    context.codeSent = true
+    try saveContext(context)
   }
 
   /// Removes the stored state of the flow.

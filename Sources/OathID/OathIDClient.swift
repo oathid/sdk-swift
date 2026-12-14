@@ -129,11 +129,19 @@ public final class OathIDClient: Sendable {
   private func completeIfCode(_ flow: Flow) async throws -> Flow {
     guard case .authorizationCode(let code, let state) = flow.result else { return flow }
     let context = try await flows.context(for: flow)
+    if context.codeSent {
+      // The SDK sent this code before, and the app stopped before the end of the
+      // request. A second request with the code revokes the session: do not send it.
+      try await flows.finish(flow)
+      log.info("flow.code_already_sent", .flowID(flow.id))
+      return flow
+    }
     guard state == context.state else {
       try? await flows.finish(flow)
       log.error("flow.state_mismatch", .flowID(flow.id))
       throw ClientError(.stateMismatch, traceID: context.traceID)
     }
+    try await flows.markCodeSent(flow)
     do {
       _ = try await session.exchange(
         code: code, codeVerifier: context.codeVerifier, nonce: context.nonce,

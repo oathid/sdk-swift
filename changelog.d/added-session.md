@@ -11,3 +11,6 @@
 - `Session.send(_:)` sends a request to an API with the access token, and throws
   `StepUpRequiredError` for the challenge of RFC 9470. `OathIDClient.stepUp(for:)`
   starts the `step_up` flow with the `acr_values` and the `max_age` of the challenge.
+- The SDK sends an authorization code one time only, also after a stop of the app during
+  the token request. A sign-out during a refresh leaves no tokens in the store. The
+  transport refuses HTTP redirects, thus no redirect sends a token to a different host.

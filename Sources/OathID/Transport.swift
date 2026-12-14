@@ -25,7 +25,7 @@ public struct URLSessionTransport: HTTPTransport {
     configuration.urlCache = nil
     configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
     configuration.timeoutIntervalForRequest = 30
-    self.session = URLSession(configuration: configuration)
+    self.session = URLSession(configuration: configuration, delegate: NoRedirects(), delegateQueue: nil)
   }
 
   /// A transport with a session that you configure.
@@ -39,6 +39,18 @@ public struct URLSessionTransport: HTTPTransport {
       throw URLError(.badServerResponse)
     }
     return (data, http)
+  }
+}
+
+/// Refuses HTTP redirects. The Flow API and the OAuth endpoints do not redirect a
+/// request of the SDK, and a redirect could send the flow token or the access token to a
+/// different host. The SDK gets the 3xx response.
+final class NoRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest
+  ) async -> URLRequest? {
+    nil
   }
 }
 

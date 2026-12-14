@@ -27,6 +27,9 @@ public actor Session {
   private var tokens: TokenSet?
   private var loaded = false
   private var refreshTask: Task<TokenSet, any Error>?
+  /// Increases at each removal of the tokens. A refresh that started before a removal
+  /// does not write its tokens.
+  private var generation = 0
 
   init(
     configuration: OathIDConfiguration, api: APIClient, discovery: Discovery, store: any SecureStore,
@@ -42,7 +45,9 @@ public actor Session {
 
   // MARK: State
 
-  /// True if the store has tokens of a session.
+  /// True if the store has tokens of a session. False also when the store cannot read
+  /// its values, for example before the first unlock of the device. Use
+  /// ``credentials()`` to get the error of the store.
   public var isSignedIn: Bool {
     (try? loadTokens()) != nil
   }
@@ -229,6 +234,7 @@ public actor Session {
   func clear() throws {
     tokens = nil
     loaded = true
+    generation += 1
     do {
       try store.delete(configuration.storeKey("tokens"))
     } catch {
@@ -267,6 +273,7 @@ public actor Session {
   }
 
   private func performRefresh() async throws -> TokenSet {
+    let startGeneration = generation
     guard let current = try loadTokens() else {
       throw SessionEndedError(traceID: nil, cause: "no_session")
     }
@@ -298,6 +305,10 @@ public actor Session {
     }
     let body = try api.decode(TokenResponse.self, from: response)
     let next = try tokenSet(from: body, nonce: nil, previous: current, traceID: response.traceID)
+    guard generation == startGeneration else {
+      // A sign-out removed the tokens during the request.
+      throw SessionEndedError(traceID: response.traceID, cause: "signed_out")
+    }
     // The store first: if the write fails, the app does not get the new access token.
     try save(next)
     log.info("session.refreshed", .traceID(response.traceID))
