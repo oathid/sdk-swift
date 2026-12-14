@@ -95,6 +95,8 @@ jobs:
         run: scripts/hooks/license-check.sh
       - name: Tests of the license check
         run: scripts/hooks/license-check_test.sh
+      - name: The product OathID does not have the test package
+        run: scripts/check-products.sh
 
   contract:
     name: Contract copy (openapi)

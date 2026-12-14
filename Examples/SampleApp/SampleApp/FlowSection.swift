@@ -69,7 +69,8 @@ struct FlowSection: View {
         }
       }
     case .passkey(let passkey):
-      Text(passkey.label?.text ?? "Passkey").accessibilityIdentifier("passkey.\(passkey.name)")
+      Button(passkey.label?.text ?? "Use a passkey") { Task { await model.passkey(passkey) } }
+        .accessibilityIdentifier("passkey.\(passkey.name)")
     case .unknown:
       EmptyView()
     }

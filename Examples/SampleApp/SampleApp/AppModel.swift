@@ -1,5 +1,8 @@
+import AuthenticationServices
 import Foundation
 import OathID
+import OathIDTesting
+import UIKit
 
 /// The state of the sample app. The app shows the nodes of the current step with its
 /// own screens. The SDK contains no UI.
@@ -16,6 +19,10 @@ final class AppModel: ObservableObject {
   @Published var busy = false
 
   let client: OathIDClient
+  /// The passkey authenticator: the platform authenticator, or the software
+  /// authenticator of OathIDTesting for the end-to-end tests on the simulator. An app for
+  /// persons uses the platform authenticator only.
+  let passkeys: any PasskeyAuthenticator
 
   /// The configuration comes from the launch environment, with the values of the test
   /// stack as the default.
@@ -31,6 +38,17 @@ final class AppModel: ObservableObject {
     // tokens and without flows.
     let store = KeychainStore(service: environment["OATHID_STORE_SERVICE"] ?? "dev.oathid.sample")
     client = OathIDClient(configuration: configuration, store: store)
+    if environment["OATHID_SOFTWARE_PASSKEYS"] == "1" {
+      passkeys = SoftwarePasskeyAuthenticator()
+    } else {
+      passkeys = PlatformPasskeyAuthenticator(anchor: { AppModel.keyWindow() })
+    }
+  }
+
+  /// The window of the app, for the system sheet of a passkey ceremony.
+  private static func keyWindow() -> ASPresentationAnchor {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.flatMap(\.windows).first { $0.isKeyWindow } ?? ASPresentationAnchor()
   }
 
   /// Reads the session and continues an active flow after a restart of the app.
@@ -54,6 +72,17 @@ final class AppModel: ObservableObject {
   func submit(_ values: SubmitValues) async {
     guard let current = flow else { return }
     if let next = await run({ try await self.client.submit(current, values: values) }) {
+      await show(next)
+    }
+  }
+
+  /// Does the ceremony of the passkey node, and sends its result.
+  func passkey(_ node: PasskeyNode) async {
+    guard let current = flow else { return }
+    let authenticator = passkeys
+    if let next = await run({
+      try await self.client.submitPasskey(current, node: node, authenticator: authenticator)
+    }) {
       await show(next)
     }
   }

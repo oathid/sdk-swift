@@ -35,6 +35,13 @@ The launch environment of the app can change the configuration:
 | `OATHID_CLIENT_ID` | `cli_sample` | The client ID. The client must have the first-party flag. |
 | `OATHID_STORE_SERVICE` | `dev.oathid.sample` | The Keychain service of the tokens and the flows |
 | `OATHID_LOCALE` | `en` | The locale of the flows |
+| `OATHID_SOFTWARE_PASSKEYS` | not set | `1` uses the software authenticator of `OathIDTesting` in place of the platform authenticator |
+
+The sample app adds the product `OathIDTesting` for the end-to-end tests only, because
+the simulator cannot do a true passkey ceremony in CI. An app for persons adds only the
+product `OathID`. For a passkey on a device, the app must have the associated domain
+`webcredentials:<relying party ID>`, and that domain must have the file
+`apple-app-site-association`.
 
 ## Tests
 

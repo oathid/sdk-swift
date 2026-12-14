@@ -29,6 +29,10 @@ targets:
     dependencies:
       - package: OathID
         product: OathID
+      # Only for the end-to-end tests: the software passkey authenticator. An app for
+      # persons does not add OathIDTesting.
+      - package: OathID
+        product: OathIDTesting
     info:
       path: SampleApp/Info.plist
       properties:

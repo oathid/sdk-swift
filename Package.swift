@@ -12,11 +12,15 @@ let package = Package(
     .macOS(.v13),
   ],
   products: [
-    .library(name: "OathID", targets: ["OathID"])
+    .library(name: "OathID", targets: ["OathID"]),
+    // Test helpers: a software passkey authenticator and a secure store in the memory.
+    // An app adds this product to its test targets only.
+    .library(name: "OathIDTesting", targets: ["OathIDTesting"]),
   ],
   targets: [
     .target(name: "OathID"),
-    .testTarget(name: "OathIDTests", dependencies: ["OathID"]),
+    .target(name: "OathIDTesting", dependencies: ["OathID"]),
+    .testTarget(name: "OathIDTests", dependencies: ["OathID", "OathIDTesting"]),
   ],
   swiftLanguageModes: [.v6]
 )

@@ -16,6 +16,7 @@
 		D871F22CB6CEA906F8C939D1 /* AppModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = AD52B3BA9B6316A88D536C32 /* AppModel.swift */; };
 		DE2999F6FB10010A085FECC2 /* OathID in Frameworks */ = {isa = PBXBuildFile; productRef = 3E190AD3EF62A2FCC6ABE19F /* OathID */; };
 		E5DCF9A04CB92CC03A200645 /* FlowSection.swift in Sources */ = {isa = PBXBuildFile; fileRef = D220E71D999E20DDC242785D /* FlowSection.swift */; };
+		F744840EF6CBECF2FC82F37A /* OathIDTesting in Frameworks */ = {isa = PBXBuildFile; productRef = C9DEB40E78AC486ECAB872F4 /* OathIDTesting */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -37,6 +38,7 @@
 
 /* Begin PBXFileReference section */
 		163DC6DF7B01CB383ED47399 /* SampleAppTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = SampleAppTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+		214953FD8D08D1212D20D6CF /* swift-passkeys */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-passkeys"; path = ../..; sourceTree = SOURCE_ROOT; };
 		23A10C43F36924990EFE0FA9 /* KeychainStoreHostedTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeychainStoreHostedTests.swift; sourceTree = "<group>"; };
 		2CE4CA0D5B53A14238D0A582 /* FlowE2ETests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowE2ETests.swift; sourceTree = "<group>"; };
 		750F944D299E9FFD46DE093D /* E2ESupport.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = E2ESupport.swift; sourceTree = "<group>"; };
@@ -47,7 +49,6 @@
 		B000572271DEE9F248CCAB22 /* SampleApp.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SampleApp.swift; sourceTree = "<group>"; };
 		D220E71D999E20DDC242785D /* FlowSection.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = FlowSection.swift; sourceTree = "<group>"; };
 		DD0E01F9D77DC91660EB290F /* SampleApp.app */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.application; path = SampleApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
-		EC8F611BD042FB3C121B89D2 /* swift-sample */ = {isa = PBXFileReference; lastKnownFileType = folder; name = "swift-sample"; path = ../..; sourceTree = SOURCE_ROOT; };
 		F237E8295F8CC89AEE28D80D /* SampleApp.entitlements */ = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = SampleApp.entitlements; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
@@ -65,6 +66,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				DE2999F6FB10010A085FECC2 /* OathID in Frameworks */,
+				F744840EF6CBECF2FC82F37A /* OathIDTesting in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -115,7 +117,7 @@
 		E4F3AF9EA173644759DEF899 /* Packages */ = {
 			isa = PBXGroup;
 			children = (
-				EC8F611BD042FB3C121B89D2 /* swift-sample */,
+				214953FD8D08D1212D20D6CF /* swift-passkeys */,
 			);
 			name = Packages;
 			sourceTree = "<group>";
@@ -147,6 +149,7 @@
 			name = SampleApp;
 			packageProductDependencies = (
 				3E190AD3EF62A2FCC6ABE19F /* OathID */,
+				C9DEB40E78AC486ECAB872F4 /* OathIDTesting */,
 			);
 			productName = SampleApp;
 			productReference = DD0E01F9D77DC91660EB290F /* SampleApp.app */;
@@ -578,6 +581,10 @@
 		83BD9994F370909B09B7581D /* OathID */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = OathID;
+		};
+		C9DEB40E78AC486ECAB872F4 /* OathIDTesting */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = OathIDTesting;
 		};
 /* End XCSwiftPackageProductDependency section */
 	};

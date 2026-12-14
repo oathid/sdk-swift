@@ -110,6 +110,34 @@ public final class OathIDClient: Sendable {
     return try await submit(flow, values: all)
   }
 
+  /// Does the ceremony of a `passkey` node with the authenticator, and sends its result
+  /// as the value of the node, together with the other values.
+  ///
+  /// - Throws: ``PasskeyError`` if the ceremony did not complete, for example
+  ///   ``PasskeyError/Code/cancelled`` when the person cancelled the system sheet.
+  public func submitPasskey(
+    _ flow: Flow, node: PasskeyNode, authenticator: any PasskeyAuthenticator, values: SubmitValues = [:]
+  ) async throws -> Flow {
+    let credential: JSONValue
+    do {
+      switch node.ceremony {
+      case .create:
+        credential = try await authenticator.create(try PasskeyCreationRequest(node: node))
+      case .get:
+        credential = try await authenticator.get(try PasskeyAssertionRequest(node: node))
+      default:
+        throw PasskeyError(.unsupported)
+      }
+    } catch let error as PasskeyError {
+      log.info("passkey.failed", .flowID(flow.id), .step(flow.step?.name ?? ""), .errorCode(error.code))
+      throw error
+    }
+    log.info("passkey.done", .flowID(flow.id), .step(flow.step?.name ?? ""))
+    var all = values
+    all[node.name] = credential
+    return try await submit(flow, values: all)
+  }
+
   /// Cancels the flow on the server, and removes its state from the store.
   public func cancel(_ flow: Flow) async throws {
     try await withSession(flow.type) { token in
