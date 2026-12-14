@@ -16,8 +16,12 @@
 #      (E2E_POSTGRES=docker, data on tmpfs).
 #   3. Starts Mailpit (SMTP 1025, HTTP 8025): the release binary, examined with
 #      its SHA-256.
-#   4. Starts "oathid serve --role=all --seed-dev": public listener :8000 (the
-#      issuer of the seed is http://localhost:8000), admin listener :8081.
+#   4. Starts "oathid serve --role=all --seed-dev": public listener
+#      127.0.0.1:8080, admin listener :8081.
+#   5. Starts the public site on :8000 (the issuer of the seed is
+#      http://localhost:8000): Caddy with scripts/e2e/account-ui.Caddyfile. It
+#      sends the API paths to oathid and serves the account UI of the image
+#      ghcr.io/oathid/account-ui (crane exports its files, without Docker).
 # configure:
 #   Uses the Admin API with the development key: a risk policy that does not
 #   block the many sign-ins of the tests, and the WebAuthn origins.
@@ -43,6 +47,14 @@ cosign_version=v2.6.6
 cosign_sha256=0f2d189dcedbd5da8025072ab7ba27d76687164bf5f60ea3601050cc173363e4
 mailpit_version=v1.35.1
 mailpit_sha256=b4a10f859ceaef30f19aa320571a4ea0c885d127e67dcede2bb4da66dd15443a
+# crane (Apache-2.0) and Caddy (Apache-2.0): the SHA-256 and the SHA-512 come from the
+# checksum files of their releases.
+crane_version=v0.22.1
+crane_sha256=2231fc8df8806d20d680ff1225db44e095a55dd6ac1ae8eced4faf4b278b78fb
+caddy_version=2.11.9
+caddy_sha512=166a8fdd183dc597ebe3a12d71e2e8eb313ab673ae8d3e286cb92bb0078d04233c23347543f7d7e8285b44136416e6718b0d106afe973de8ede4d81b6809c6bb
+# The account UI of oathid/sdk-node for the browser sign-in.
+account_ui_image=${E2E_ACCOUNT_UI_IMAGE:-ghcr.io/oathid/account-ui:latest}
 
 log() { echo "e2e: $*"; }
 die() {
@@ -103,14 +115,38 @@ start_server_binary() {
     cd "$dir"
     OATHID_DATABASE_URL="postgres://oathid:oathid@localhost:$pg_port/oathid?sslmode=disable" \
       OATHID_MASTER_KEY_FILE="$dir/master.key" \
-      OATHID_PUBLIC_ADDR=:8000 OATHID_ADMIN_ADDR=:8081 \
+      OATHID_PUBLIC_ADDR=127.0.0.1:8080 OATHID_ADMIN_ADDR=:8081 \
       OATHID_SMTP_URL=smtp://127.0.0.1:1025 \
       OATHID_DEV_ADMIN_KEY=$admin_key \
       OATHID_RATE_LIMIT_FLOW=0 OATHID_RATE_LIMIT_OAUTH=0 OATHID_RATE_LIMIT_ADMIN=0 \
       nohup "$release/oathid" serve --role=all --seed-dev >"$dir/logs/oathid.log" 2>&1 &
     echo $! >"$dir/oathid.pid"
   )
-  wait_for http://localhost:8000/health/ready "oathid $version" 90
+  wait_for http://127.0.0.1:8080/health/ready "oathid $version" 90
+}
+
+start_public_site() {
+  if [ ! -x "$dir/bin/crane" ]; then
+    curl -fsSL --retry 3 -o "$dir/crane.tar.gz" \
+      "https://github.com/google/go-containerregistry/releases/download/$crane_version/go-containerregistry_Darwin_arm64.tar.gz"
+    echo "$crane_sha256  $dir/crane.tar.gz" | shasum -a 256 -c - >/dev/null || die "the SHA-256 of crane is not correct."
+    tar -xzf "$dir/crane.tar.gz" -C "$dir/bin" crane
+  fi
+  if [ ! -x "$dir/bin/caddy" ]; then
+    curl -fsSL --retry 3 -o "$dir/caddy.tar.gz" \
+      "https://github.com/caddyserver/caddy/releases/download/v$caddy_version/caddy_${caddy_version}_mac_arm64.tar.gz"
+    echo "$caddy_sha512  $dir/caddy.tar.gz" | shasum -a 512 -c - >/dev/null || die "the SHA-512 of Caddy is not correct."
+    tar -xzf "$dir/caddy.tar.gz" -C "$dir/bin" caddy
+  fi
+  rm -rf "$dir/account-ui"
+  mkdir -p "$dir/account-ui"
+  "$dir/bin/crane" export --platform linux/arm64 "$account_ui_image" - | tar -x -C "$dir/account-ui" srv/account ||
+    die "cannot export the account UI of $account_ui_image."
+  OATHID_ACCOUNT_UI_ROOT="$dir/account-ui/srv/account" nohup "$dir/bin/caddy" run \
+    --config "$root/scripts/e2e/account-ui.Caddyfile" --adapter caddyfile >"$dir/logs/caddy.log" 2>&1 &
+  echo $! >"$dir/caddy.pid"
+  wait_for http://localhost:8000/health/ready "the public site"
+  curl -fsS -o /dev/null http://localhost:8000/sign-in || die "the public site serves no account UI."
 }
 
 start_postgres() {
@@ -181,11 +217,19 @@ configure() {
   etag=$(admin_call GET "/tenants/$tenant" -D - -o /dev/null | tr -d '\r' | sed -n 's/^[Ee][Tt]ag: //p')
   admin_call PATCH "/tenants/$tenant" -H "If-Match: $etag" -o /dev/null \
     --data '{"settings":{"webauthn":{"origins":["http://localhost:8000","http://localhost:3001","https://localhost"]}}}'
-  log "tenant $tenant: the risk policy and the WebAuthn origins are set."
+  # A client for the browser sign-in: a private-use scheme of the sample app (RFC
+  # 8252, section 7.1). First-party: the sign-in has no consent step.
+  if ! admin_call GET "/tenants/$tenant/clients/cli_sample_browser" -o /dev/null 2>/dev/null; then
+    admin_call POST "/tenants/$tenant/clients" -o /dev/null --data '{
+      "id":"cli_sample_browser","name":"Sample app (browser sign-in)","first_party":true,
+      "token_endpoint_auth_method":"none","redirect_uris":["dev.oathid.sample:/callback"],
+      "grant_types":["authorization_code","refresh_token"],"scopes":["openid","email","offline_access"]}'
+  fi
+  log "tenant $tenant: the risk policy, the WebAuthn origins and the client cli_sample_browser are set."
 }
 
 stop() {
-  for name in oathid mailpit; do
+  for name in caddy oathid mailpit; do
     if [ -f "$dir/$name.pid" ]; then
       kill "$(cat "$dir/$name.pid")" 2>/dev/null || true
       rm -f "$dir/$name.pid"
@@ -206,6 +250,7 @@ case "${1:-}" in
     start_postgres
     start_mailpit
     start_server_binary "$2"
+    start_public_site
     ;;
   configure) configure ;;
   stop) stop ;;

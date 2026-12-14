@@ -27,6 +27,7 @@ struct ContentView: View {
           Section("Flows") {
             action("Sign in", id: "start.sign_in") { await model.start(.signIn) }
             action("Register", id: "start.registration") { await model.start(.registration) }
+            action("Sign in with the browser", id: "start.browser") { await model.browserSignIn() }
             action("Recover the account", id: "start.recovery") { await model.start(.recovery) }
             action("Verify an email address", id: "start.verification") { await model.start(.verification) }
             action("Account settings", id: "start.settings") { await model.start(.settings) }

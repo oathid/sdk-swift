@@ -19,6 +19,9 @@ final class AppModel: ObservableObject {
   @Published var busy = false
 
   let client: OathIDClient
+  /// The client of the browser sign-in: a client with the redirect URI of the app.
+  let browserClient: OathIDClient
+  private let browserSession: SystemWebAuthenticationSession
   /// The passkey authenticator: the platform authenticator, or the software
   /// authenticator of OathIDTesting for the end-to-end tests on the simulator. An app for
   /// persons uses the platform authenticator only.
@@ -38,6 +41,11 @@ final class AppModel: ObservableObject {
     // tokens and without flows.
     let store = KeychainStore(service: environment["OATHID_STORE_SERVICE"] ?? "dev.oathid.sample")
     client = OathIDClient(configuration: configuration, store: store)
+    var browserConfiguration = configuration
+    browserConfiguration.clientID = environment["OATHID_BROWSER_CLIENT_ID"] ?? "cli_sample_browser"
+    browserConfiguration.redirectURI = environment["OATHID_REDIRECT_URI"] ?? "dev.oathid.sample:/callback"
+    browserClient = OathIDClient(configuration: browserConfiguration, store: store)
+    browserSession = SystemWebAuthenticationSession(anchor: { AppModel.keyWindow() })
     if environment["OATHID_SOFTWARE_PASSKEYS"] == "1" {
       passkeys = SoftwarePasskeyAuthenticator()
     } else {
@@ -85,6 +93,20 @@ final class AppModel: ObservableObject {
       try await self.client.submitPasskey(current, node: node, authenticator: authenticator)
     }) {
       await show(next)
+    }
+  }
+
+  /// Signs in through the authorize endpoint in the system browser (RFC 8252).
+  func browserSignIn() async {
+    let browser = browserClient
+    let session = browserSession
+    let options = BrowserSignInOptions(ephemeral: true)
+    if let credentials = await run({ try await browser.signInWithBrowser(options: options, session: session) }
+    ) {
+      signedIn = true
+      subject = credentials.idToken?.subject
+      acr = credentials.idToken?.acr
+      status = "browser:signed-in"
     }
   }
 
