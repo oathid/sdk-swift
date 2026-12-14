@@ -5,7 +5,8 @@
 #
 # The pull request comes from the token of the GitHub App of the project (decision D-4):
 # a pull request of GITHUB_TOKEN starts no workflow without an approval. The repository
-# variable OATHID_APP_ID and the repository secret OATHID_APP_PRIVATE_KEY give the app.
+# variable OATHID_APP_CLIENT_ID (the client ID of the app) and the repository secret
+# OATHID_APP_PRIVATE_KEY give the app.
 # Without them, or if the app has no installation for this repository (the token
 # request fails), the workflow gives a notice and does nothing.
 
@@ -31,11 +32,11 @@ jobs:
       - name: GitHub App of the project
         id: configured
         env:
-          APP_ID: ${{ vars.OATHID_APP_ID }}
+          CLIENT_ID: ${{ vars.OATHID_APP_CLIENT_ID }}
           HAS_KEY: ${{ secrets.OATHID_APP_PRIVATE_KEY != '' }}
         run: |
-          if [ -z "$APP_ID" ] || [ "$HAS_KEY" != true ]; then
-            echo "::notice::The variable OATHID_APP_ID or the secret OATHID_APP_PRIVATE_KEY is not set. The contract sync does nothing."
+          if [ -z "$CLIENT_ID" ] || [ "$HAS_KEY" != true ]; then
+            echo "::notice::The variable OATHID_APP_CLIENT_ID or the secret OATHID_APP_PRIVATE_KEY is not set. The contract sync does nothing."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
@@ -47,7 +48,7 @@ jobs:
         # fails. The next step gives a notice, and the run stays green.
         continue-on-error: true
         with:
-          app-id: ${{ vars.OATHID_APP_ID }}
+          client-id: ${{ vars.OATHID_APP_CLIENT_ID }}
           private-key: ${{ secrets.OATHID_APP_PRIVATE_KEY }}
       - name: Token of the app
         id: token
@@ -56,7 +57,7 @@ jobs:
           OUTCOME: ${{ steps.app.outcome }}
         run: |
           if [ "$OUTCOME" != success ]; then
-            echo "::notice::The GitHub App of OATHID_APP_ID gave no token: it has no installation for this repository, or no permissions. The contract sync does nothing."
+            echo "::notice::The GitHub App of OATHID_APP_CLIENT_ID gave no token: it has no installation for this repository, or no permissions. The contract sync does nothing."
             echo "ready=false" >> "$GITHUB_OUTPUT"
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
