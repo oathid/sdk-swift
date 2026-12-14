@@ -50,20 +50,8 @@ public final class OathIDClient: Sendable {
   /// The `settings` and `step_up` flows need a session: the SDK sends its access token.
   /// For the other flow types, the SDK sends no token.
   public func start(_ type: FlowType, options: FlowStartOptions = FlowStartOptions()) async throws -> Flow {
-    guard type == .settings || type == .stepUp else {
-      return try await flows.start(type, options: options, accessToken: nil)
-    }
-    let token = try await session.accessToken()
-    do {
-      return try await flows.start(type, options: options, accessToken: token)
-    } catch let error as ProblemError where error.status == 401 {
-      let fresh = try await session.tokenAfterUnauthorized(used: token)
-      do {
-        return try await flows.start(type, options: options, accessToken: fresh)
-      } catch let error as ProblemError where error.status == 401 {
-        try? await session.clear()
-        throw SessionEndedError(traceID: error.traceID, cause: "unauthenticated")
-      }
+    try await withSession(type) { token in
+      try await self.flows.start(type, options: options, accessToken: token)
     }
   }
 
@@ -83,14 +71,21 @@ public final class OathIDClient: Sendable {
   /// active flow of that type. Call it after a restart of the app, for example while the
   /// person reads an email code.
   public func resume(_ type: FlowType) async throws -> Flow? {
-    guard let flow = try await flows.resume(type) else { return nil }
-    return try await completeIfCode(flow)
+    guard try await flows.hasFlow(type) else { return nil }
+    let resumed = try await withSession(type) { token in
+      try await self.flows.resume(type, accessToken: token)
+    }
+    guard let resumed else { return nil }
+    return try await completeIfCode(resumed)
   }
 
   /// Reads the current state of the flow again, for example after
   /// ``StepMismatchError``.
   public func reload(_ flow: Flow) async throws -> Flow {
-    try await completeIfCode(try await flows.reload(flow))
+    let next = try await withSession(flow.type) { token in
+      try await self.flows.reload(flow, accessToken: token)
+    }
+    return try await completeIfCode(next)
   }
 
   /// Sends the values of the current step.
@@ -102,7 +97,10 @@ public final class OathIDClient: Sendable {
   /// When the flow gives the result `authorization_code`, the SDK gets the tokens with
   /// the PKCE verifier and writes them to the store before it returns.
   public func submit(_ flow: Flow, values: SubmitValues) async throws -> Flow {
-    try await completeIfCode(try await flows.submit(flow, values: values))
+    let next = try await withSession(flow.type) { token in
+      try await self.flows.submit(flow, values: values, accessToken: token)
+    }
+    return try await completeIfCode(next)
   }
 
   /// Sends the button: its name with its value, together with the other values.
@@ -114,7 +112,9 @@ public final class OathIDClient: Sendable {
 
   /// Cancels the flow on the server, and removes its state from the store.
   public func cancel(_ flow: Flow) async throws {
-    try await flows.cancel(flow)
+    try await withSession(flow.type) { token in
+      try await self.flows.cancel(flow, accessToken: token)
+    }
   }
 
   /// Signs out. Read ``Session/signOut()``. The SDK also removes the state of the flows.
@@ -125,6 +125,30 @@ public final class OathIDClient: Sendable {
   }
 
   // MARK: Private
+
+  /// Runs a request of a flow. A flow of a session (`settings`, `step_up`) sends the
+  /// access token of the session on each request. After `401`, the SDK refreshes the
+  /// token and sends the request one more time. The server stops a request without a
+  /// valid token before it reads the values, thus a second request is safe.
+  private func withSession<T: Sendable>(
+    _ type: FlowType, _ request: @Sendable (String?) async throws -> T
+  ) async throws -> T {
+    guard type == .settings || type == .stepUp else {
+      return try await request(nil)
+    }
+    let token = try await session.accessToken()
+    do {
+      return try await request(token)
+    } catch let error as ProblemError where error.status == 401 {
+      let fresh = try await session.tokenAfterUnauthorized(used: token)
+      do {
+        return try await request(fresh)
+      } catch let error as ProblemError where error.status == 401 {
+        try? await session.clear()
+        throw SessionEndedError(traceID: error.traceID, cause: "unauthenticated")
+      }
+    }
+  }
 
   private func completeIfCode(_ flow: Flow) async throws -> Flow {
     guard case .authorizationCode(let code, let state) = flow.result else { return flow }

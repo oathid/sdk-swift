@@ -131,7 +131,7 @@ actor FlowEngine {
   /// `step_up` flows send the access token of the session.
   func start(_ type: FlowType, options: FlowStartOptions, accessToken: String?) async throws -> Flow {
     if let previous = try loadContext(type: type.rawValue) {
-      await cancelQuietly(previous)
+      await cancelQuietly(previous, accessToken: accessToken)
     }
     let pkce = try PKCE.make()
     let state = try Random.token(16)
@@ -177,7 +177,7 @@ actor FlowEngine {
 
   /// The active flow of the type, read again from the server, or `nil` if the SDK has
   /// no active flow of that type. Use it after a restart of the app.
-  func resume(_ type: FlowType) async throws -> Flow? {
+  func resume(_ type: FlowType, accessToken: String?) async throws -> Flow? {
     guard let context = try loadContext(type: type.rawValue) else { return nil }
     if context.expiresAt < Date() {
       try deleteContext(type: type.rawValue)
@@ -185,7 +185,7 @@ actor FlowEngine {
       return nil
     }
     do {
-      let flow = try await get(context)
+      let flow = try await get(context, accessToken: accessToken)
       log.info("flow.resumed", .flowID(flow.id), .flowType(type.rawValue), .step(flow.step?.name ?? ""))
       return flow
     } catch is FlowExpiredError {
@@ -198,22 +198,24 @@ actor FlowEngine {
   }
 
   /// Reads the current state of the flow.
-  func reload(_ flow: Flow) async throws -> Flow {
-    try await get(try requireContext(flow))
+  func reload(_ flow: Flow, accessToken: String?) async throws -> Flow {
+    try await get(try requireContext(flow), accessToken: accessToken)
+  }
+
+  /// True if the store has the state of an active flow of the type.
+  func hasFlow(_ type: FlowType) throws -> Bool {
+    try loadContext(type: type.rawValue) != nil
   }
 
   /// Sends the values of the current step. A `400` with the flow returns the flow, with
   /// the messages in the nodes.
-  func submit(_ flow: Flow, values: SubmitValues) async throws -> Flow {
+  func submit(_ flow: Flow, values: SubmitValues, accessToken: String?) async throws -> Flow {
     let context = try requireContext(flow)
     guard let step = flow.step else { throw ClientError(.noStep) }
-    let response: APIResponse
-    do {
-      response = try await api.sendJSON(
-        method: "POST", url: api.url("/v1/flows/\(pathEscape(flow.id))/submit"),
-        json: SubmitBody(step: step.name, values: values),
-        headers: [Self.flowTokenHeader: context.flowToken], traceID: context.traceID)
-    }
+    let response = try await api.sendJSON(
+      method: "POST", url: api.url("/v1/flows/\(pathEscape(flow.id))/submit"),
+      json: SubmitBody(step: step.name, values: values),
+      headers: headers(context, accessToken: accessToken), traceID: context.traceID)
     if response.status == 200 || (response.status == 400 && !response.isProblem) {
       let next: Flow
       do {
@@ -239,14 +241,14 @@ actor FlowEngine {
   }
 
   /// Cancels the flow and removes its state from the store.
-  func cancel(_ flow: Flow) async throws {
+  func cancel(_ flow: Flow, accessToken: String?) async throws {
     guard let context = try loadContext(type: flow.type.rawValue), context.flowID == flow.id else {
       return
     }
     defer { try? deleteContext(type: context.flowType) }
     let response = try await api.send(
       method: "DELETE", url: api.url("/v1/flows/\(pathEscape(flow.id))"),
-      headers: [Self.flowTokenHeader: context.flowToken], traceID: context.traceID)
+      headers: headers(context, accessToken: accessToken), traceID: context.traceID)
     guard
       response.status == 204 || response.status == 200 || response.status == 404
         || response.status == 410
@@ -289,10 +291,20 @@ actor FlowEngine {
 
   // MARK: Private
 
-  private func get(_ context: FlowContext) async throws -> Flow {
+  /// The headers of a request of an active flow: the flow token, and for a flow of a
+  /// session (`settings`, `step_up`) the access token. The flow belongs to the session.
+  private func headers(_ context: FlowContext, accessToken: String?) -> [String: String] {
+    var headers = [Self.flowTokenHeader: context.flowToken]
+    if let accessToken {
+      headers["Authorization"] = "Bearer \(accessToken)"
+    }
+    return headers
+  }
+
+  private func get(_ context: FlowContext, accessToken: String?) async throws -> Flow {
     let response = try await api.send(
       method: "GET", url: api.url("/v1/flows/\(pathEscape(context.flowID))"),
-      headers: [Self.flowTokenHeader: context.flowToken], traceID: context.traceID)
+      headers: headers(context, accessToken: accessToken), traceID: context.traceID)
     guard response.status == 200 else {
       let error = response.error()
       if error is FlowExpiredError || response.status == 404 {
@@ -314,10 +326,10 @@ actor FlowEngine {
     }
   }
 
-  private func cancelQuietly(_ context: FlowContext) async {
+  private func cancelQuietly(_ context: FlowContext, accessToken: String?) async {
     _ = try? await api.send(
       method: "DELETE", url: api.url("/v1/flows/\(pathEscape(context.flowID))"),
-      headers: [Self.flowTokenHeader: context.flowToken], traceID: context.traceID)
+      headers: headers(context, accessToken: accessToken), traceID: context.traceID)
     try? deleteContext(type: context.flowType)
   }
 
