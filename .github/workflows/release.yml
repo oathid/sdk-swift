@@ -24,6 +24,11 @@
 #      passkeys have tests in CI only.
 #   6. Downloads the published files and examines the signature and the
 #      checksums. A failure after the push makes the release a draft.
+# Recovery: if a step after the push fails, the tag exists, and a new run of the
+# job stops at the check of the tag. Then finish the release by hand: make the
+# source archive and checksums.txt of the tag, sign checksums.txt with the key, and
+# make the GitHub release with the commands of the steps "Source archive, checksums
+# and signature" and "GitHub release". Delete a draft release first.
 
 name: Release
 
