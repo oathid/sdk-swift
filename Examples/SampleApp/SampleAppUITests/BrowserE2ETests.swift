@@ -18,14 +18,27 @@ final class BrowserE2ETests: E2ETestCase {
     XCTAssertTrue(field.waitForExistence(timeout: 30), "The sign-in page has no identifier field.")
     field.tap()
     field.typeText(email)
+    closeWebKeyboard()
     web.buttons["Email me a code"].firstMatch.tap()
     let codeField = web.textFields.firstMatch
     XCTAssertTrue(web.staticTexts["Code"].firstMatch.waitForExistence(timeout: 30) || codeField.exists)
     let code = try mailpit.code(for: email)
     codeField.tap()
     codeField.typeText(code)
+    closeWebKeyboard()
     web.buttons["Continue"].firstMatch.tap()
     waitForStatus("browser:signed-in", timeout: 60)
     XCTAssertEqual(label("session.state"), "signed-in")
+  }
+
+  /// Closes the keyboard of the browser with its "Done" button. On iOS 26, the keyboard
+  /// and its bar cover the buttons of the sign-in page, and a tap goes to the keyboard.
+  private func closeWebKeyboard() {
+    guard app.keyboards.count > 0 else { return }
+    let done = app.buttons["Done"].firstMatch
+    if done.exists && done.isHittable {
+      done.tap()
+    }
+    _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
   }
 }
