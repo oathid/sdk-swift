@@ -15,8 +15,10 @@ info:
 
     - `owner`: all operations, also on API keys and tenants.
     - `tenant_admin`: all operations on the resources of the assigned tenants.
-    - `support_agent`: read identities, sessions and audit events. Unlock identities
-      and revoke sessions.
+    - `support_agent`: read identities, credentials, sessions and audit events.
+      Export the data of an identity, unlock identities, revoke sessions and remove
+      second factors. Read a summary of the tenants that the API key can use: only
+      `id`, `slug`, `name`, `issuer` and `ui_url` (`TenantSummary`).
     - `auditor`: read only.
 
     Each operation has the extension `x-oathid-roles`: the list of the roles that can
@@ -57,6 +59,8 @@ tags:
     description: The risk policy and the locks of the risk engine.
   - name: connections
     description: Upstream providers for social sign-in, OIDC and SAML 2.0.
+  - name: secrets
+    description: Secret values of a tenant for the modules. No response gives a value.
   - name: keys
     description: The signing keys of a tenant.
   - name: webhooks
@@ -65,13 +69,23 @@ tags:
     description: Audit events.
   - name: api-keys
     description: API keys of the Admin API.
+  - name: modules
+    description: The modules of the binary and the schemas of their configuration.
 paths:
   /tenants:
     get:
       tags: [tenants]
       operationId: listTenants
-      x-oathid-roles: [owner, tenant_admin, auditor]
+      x-oathid-roles: [owner, tenant_admin, support_agent, auditor]
       summary: List tenants
+      description: |
+        The roles `tenant_admin`, `support_agent` and `auditor` get only the assigned
+        tenants of their API key. A key with `tenant_ids` = `["*"]` gets all tenants.
+        A key of these roles without tenants gets an empty list.
+
+        The roles `owner`, `tenant_admin` and `auditor` get each tenant as a
+        `Tenant`. The role `support_agent` gets each tenant as a `TenantSummary`:
+        only `id`, `slug`, `name`, `issuer` and `ui_url`.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -131,22 +145,39 @@ paths:
     get:
       tags: [tenants]
       operationId: getTenant
-      x-oathid-roles: [owner, tenant_admin, auditor]
+      x-oathid-roles: [owner, tenant_admin, support_agent, auditor]
       summary: Read a tenant
+      description: |
+        The roles `tenant_admin`, `support_agent` and `auditor` read only the assigned
+        tenants of their API key. A key with `tenant_ids` = `["*"]` reads all tenants.
+        For a different tenant, the response is `404 not_found`, as for a tenant that
+        does not exist.
+
+        The roles `owner`, `tenant_admin` and `auditor` get a `Tenant`, with the
+        `ETag` header. The role `support_agent` gets a `TenantSummary`: only `id`,
+        `slug`, `name`, `issuer` and `ui_url`. That response has no `ETag` header,
+        because the version of the tenant changes also when a field outside the
+        summary changes.
       responses:
         '200':
-          description: The tenant.
+          description: The tenant, or its summary for the role `support_agent`.
           headers:
             RateLimit:
               $ref: '#/components/headers/RateLimit'
             RateLimit-Policy:
               $ref: '#/components/headers/RateLimit-Policy'
             ETag:
-              $ref: '#/components/headers/ETag'
+              description: |
+                The version of the tenant. Send it in `If-Match` with an update. A
+                `TenantSummary` (role `support_agent`) has no `ETag` header.
+              schema:
+                type: string
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Tenant'
+                oneOf:
+                  - $ref: '#/components/schemas/Tenant'
+                  - $ref: '#/components/schemas/TenantSummary'
         '4XX':
           $ref: '#/components/responses/Problem'
         default:
@@ -236,7 +267,7 @@ paths:
       operationId: createClient
       x-oathid-roles: [owner, tenant_admin]
       summary: Create a client
-      description: For a confidential client with `client_secret_basic`, the response contains the `client_secret` one time only.
+      description: For a confidential client with `client_secret_basic` or `client_secret_post`, the response contains the `client_secret` one time only.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -295,6 +326,54 @@ paths:
       operationId: updateClient
       x-oathid-roles: [owner, tenant_admin]
       summary: Update a client
+      description: |
+        A change of `token_endpoint_auth_method` has these effects on the client secret:
+
+        - From `none` or `private_key_jwt` to `client_secret_basic` or
+          `client_secret_post`: OathID makes a new secret. The response contains the
+          `client_secret` one time only.
+        - Between `client_secret_basic` and `client_secret_post`: the client keeps its
+          secret. The response contains no `client_secret`.
+        - From `client_secret_basic` or `client_secret_post` to `none` or
+          `private_key_jwt`: OathID deletes the secret. The previous secret stops
+          immediately.
+
+        A client on `client_secret_basic` or `client_secret_post` can have no stored
+        secret. A change of the method in an earlier release can put a client in this
+        state. A request can send the member `token_endpoint_auth_method` with the
+        value `client_secret_basic` or `client_secret_post`. For such a client, that
+        request makes a new secret, also if the value is the current method. The
+        response contains the
+        `client_secret` one time only. A request without the member
+        `token_endpoint_auth_method` changes nothing about the secret and gives no
+        `client_secret`. To get a secret without a change of the method, use
+        `rotateClientSecret`.
+
+        The audit event `client.updated` records the change of the method and the
+        action on the secret, never the secret.
+
+        A change of `scopes` or of the grant `refresh_token` can change the scopes
+        that the client can get: `offline_access` is permitted only with the grant
+        `refresh_token`.
+        Such a change has these effects, in the same transaction:
+
+        - The active refresh tokens, the codes and the active consents of the client
+          lose each scope that the client loses or gets. This includes each code that
+          was used, because an exchange of such a code can be in progress. While the client does
+          not have a scope, no grant can hold it correctly. Thus a scope that the
+          client gets again does not come back through an earlier grant.
+        - A consent without scopes is revoked. For a client without the first-party
+          flag, the next authorization request with a scope that the consent lost
+          shows the consent step.
+        - If the client has the grant `refresh_token`, a removal of `offline_access`
+          revokes the refresh tokens of the client. The cause is
+          `refresh_token_grant_removed`. The codes stay, and they lose
+          `offline_access`.
+
+        The audit event `client.updated` records `tokens_scope_reduced`,
+        `codes_scope_reduced` (each changed code, pending or used),
+        `consents_reduced` (the consents that keep a scope) and `consents_revoked`,
+        each only if the count is more than 0.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -308,7 +387,7 @@ paths:
               $ref: '#/components/schemas/ClientUpdate'
       responses:
         '200':
-          description: The changed client.
+          description: The changed client. It contains `client_secret` only if OathID made a new secret.
           headers:
             RateLimit:
               $ref: '#/components/headers/RateLimit'
@@ -319,7 +398,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/Client'
+                $ref: '#/components/schemas/ClientWithSecret'
         '4XX':
           $ref: '#/components/responses/Problem'
         default:
@@ -350,7 +429,12 @@ paths:
       operationId: rotateClientSecret
       x-oathid-roles: [owner, tenant_admin]
       summary: Rotate the secret of a confidential client
-      description: The response contains the new `client_secret` one time only. The previous secret stops at once.
+      description: |
+        The response contains the new `client_secret` one time only. The previous
+        secret stops immediately. Only a client with `client_secret_basic` or
+        `client_secret_post` has a secret. For a different client, the response is
+        `409`. A client on one of these methods without a stored secret gets its
+        secret with this operation.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       responses:
@@ -764,6 +848,25 @@ paths:
         with an identifier of a different identity gets the error code
         `identifier_taken`. After the first sign-in with an imported hash that is not
         Argon2id with the present parameters, OathID replaces it with an Argon2id hash.
+
+        In place of the NDJSON body, the JSON body `{"source": "directory"}`
+        (`IdentityImportSource`) imports the accounts of the directory module of the
+        tenant (the slot `directory`). OathID reads the accounts page by page before
+        the response.
+
+        OathID makes one line for each account. The line has the traits of
+        the mapping of the module. It also has an identifier for each identifier
+        trait of the default identity schema, without the verified state. A line has
+        no password hash. The rules of a line of the NDJSON body apply.
+
+        If OathID cannot read the directory, it makes no job:
+
+        - `409` with the problem `conflict`: the tenant has no directory module, the
+          module configuration is not usable, or the tenant secret does not exist.
+          Also if the deployment does not let OathID connect to the address of the
+          server, or if the directory gives no accounts.
+        - `503` with the problem `service_unavailable`: the server did not give a
+          correct response.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -777,6 +880,11 @@ paths:
                 (`#/components/schemas/IdentityImportLine`).
             example: |
               {"traits":{"email":"ada@example.com","name":"Ada"},"identifiers":[{"type":"email","value":"ada@example.com","verified":true}],"credentials":[{"type":"password","hash":"$2b$12$R9h/cIPz0gi.URNNX3kh2OPST9/PgBkqquzi.Ss7KIUgO2t0jWMUW"}]}
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IdentityImportSource'
+            example:
+              source: directory
       responses:
         '202':
           description: The job is in the queue.
@@ -1218,6 +1326,10 @@ paths:
         Adds an upstream provider. The response gives `callback_url`: give it to the
         provider as the redirect URI. The schema `ConnectionFields` gives the rules for
         the URLs that OathID calls.
+
+        A connection without a button and without a domain gets `400` with the problem
+        `validation_failed` and the pointer `/button`. A domain of a different
+        connection of the tenant gets `409` with the problem `conflict`.
       parameters:
         - $ref: '#/components/parameters/IdempotencyKey'
       requestBody:
@@ -1276,7 +1388,11 @@ paths:
       operationId: updateConnection
       x-oathid-roles: [owner, tenant_admin]
       summary: Update a connection
-      description: A JSON Merge Patch (RFC 7396). The request must send `If-Match`.
+      description: |
+        A JSON Merge Patch (RFC 7396). The request must send `If-Match`. A connection
+        without a button and without a domain gets `400` with the problem
+        `validation_failed` and the pointer `/button`. A domain of a different
+        connection of the tenant gets `409` with the problem `conflict`.
       parameters:
         - $ref: '#/components/parameters/IfMatch'
       requestBody:
@@ -1314,6 +1430,102 @@ paths:
       responses:
         '204':
           description: The connection is deleted.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+        '4XX':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /tenants/{tenant_id}/secrets:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+    get:
+      tags: [secrets]
+      operationId: listSecrets
+      x-oathid-roles: [owner, tenant_admin, auditor]
+      summary: List the secrets of a tenant
+      description: |
+        Gives the name and the times of each secret. No response gives the value of a
+        secret.
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: A page of secrets, without their values.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantSecretList'
+        '4XX':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /tenants/{tenant_id}/secrets/{name}:
+    parameters:
+      - $ref: '#/components/parameters/TenantId'
+      - name: name
+        in: path
+        required: true
+        description: The name of the secret. The configuration of a module refers to the secret by this name.
+        schema:
+          type: string
+          pattern: '^[a-z][a-z0-9_.-]{0,62}$'
+        example: sms_api_token
+    put:
+      tags: [secrets]
+      operationId: putSecret
+      x-oathid-roles: [owner, tenant_admin]
+      summary: Set the value of a secret
+      description: |
+        Makes the secret with the name, or replaces its value. The two give `200` with
+        the name and the times. OathID encrypts the value with the master key. The
+        value is write only: no response gives it.
+
+        The configuration of a module holds no secret value. It refers to a secret by
+        its name. A module reads a secret only through the core, and only a secret
+        that its configuration names.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TenantSecretWrite'
+      responses:
+        '200':
+          description: The secret, without its value.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TenantSecret'
+        '4XX':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+    delete:
+      tags: [secrets]
+      operationId: deleteSecret
+      x-oathid-roles: [owner, tenant_admin]
+      summary: Delete a secret
+      description: |
+        A secret that the configuration of a module names (`module_config`) gets `409`
+        with the problem `conflict`. Remove the name from the configuration first.
+      responses:
+        '204':
+          description: The secret is deleted.
           headers:
             RateLimit:
               $ref: '#/components/headers/RateLimit'
@@ -1555,7 +1767,29 @@ paths:
       operationId: listAuditEvents
       x-oathid-roles: [owner, tenant_admin, support_agent, auditor]
       summary: List audit events
-      description: The newest events come first.
+      description: |
+        The newest events come first.
+
+        The list also has the events of the API keys that can use each tenant. These
+        keys are the keys with `tenant_ids` = `["*"]` and the owner keys. An owner key
+        can use each tenant because of its role.
+
+        The events are `api_key.created` and `api_key.revoked`. These events are in
+        the record of the install (`GET /audit-events`) and have the same `id` there.
+        Thus a tenant that is newer than a key also shows the events of the key. The
+        `details` of these events have only the member `role`.
+
+        A key with a list of tenants shows only in the list of each tenant of its
+        list. Each of these tenants has a copy of the events of the key.
+
+        In the list of a tenant, each event `api_key.created` and `api_key.revoked`
+        has the `actor`, but no `ip_address` and no `trace_id`. This rule applies to
+        the events of all keys, also to the copies of the events of a key with a list
+        of tenants. The IP address and the trace ID of an operator of the install are
+        not data of the tenant. The list of the install without `tenant_id` shows
+        these values.
+
+        The filters and the cursor apply to all events of the list.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -1588,10 +1822,16 @@ paths:
       summary: List the audit events without a tenant
       description: |
         Only the role `owner` can use this endpoint. The list has the audit events that
-        have no tenant, for example `api_key.created` and `api_key.revoked`. The
-        parameter `tenant_id` selects the events of one tenant in their place. For a
-        deleted tenant, only the event `tenant.deleted` stays. The newest events come
-        first.
+        have no tenant, for example `api_key.created` and `api_key.revoked`. The newest
+        events come first.
+
+        The parameter `tenant_id` selects the events of one tenant in their place. For
+        a tenant that exists, that list is the same as the list of
+        `GET /tenants/{tenant_id}/audit-events`. It also has the events of the API
+        keys that can use each tenant. In that list, each event `api_key.created` and
+        `api_key.revoked` has no `ip_address` and no `trace_id`. The list without
+        `tenant_id` shows these values. For a deleted tenant, only the event
+        `tenant.deleted` stays.
       parameters:
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
@@ -1702,6 +1942,38 @@ paths:
               $ref: '#/components/headers/RateLimit'
             RateLimit-Policy:
               $ref: '#/components/headers/RateLimit-Policy'
+        '4XX':
+          $ref: '#/components/responses/Problem'
+        default:
+          $ref: '#/components/responses/Problem'
+  /modules:
+    get:
+      tags: [modules]
+      operationId: listModules
+      x-oathid-roles: [owner, tenant_admin, auditor]
+      summary: List the modules of the binary
+      description: |
+        Gives each module of the binary, with its slot, its interface and the JSON
+        Schema of its configuration. The admin app uses the list for two tasks:
+
+        - It shows the modules that a tenant can select (`settings.modules`).
+        - It makes a form for the configuration of a module (`settings.module_config`).
+
+        The list is the same for all tenants of a deployment, thus no tenant is in the
+        path. The response has no configuration value and no secret. The list has no
+        pages: `next_cursor` is `null`.
+      responses:
+        '200':
+          description: The modules of the binary.
+          headers:
+            RateLimit:
+              $ref: '#/components/headers/RateLimit'
+            RateLimit-Policy:
+              $ref: '#/components/headers/RateLimit-Policy'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ModuleList'
         '4XX':
           $ref: '#/components/responses/Problem'
         default:
@@ -2107,7 +2379,8 @@ components:
               pointer gives the location in the configuration.
             - `not_found`: the binary has no module of the slot.
           additionalProperties:
-            type: object
+            type: [object, 'null']
+            description: The configuration of the slot. In a merge patch, `null` removes it. A response never gives `null`.
           example:
             sms.provider:
               region: eu
@@ -2124,14 +2397,18 @@ components:
         migrate_credential:
           description: |
             The request of this hook contains a password, thus its `url` must use
-            `https`.
-          allOf:
-            - $ref: '#/components/schemas/HookConfig'
-            - type: [object, 'null']
-              properties:
-                url:
-                  type: string
-                  pattern: '^https://'
+            `https`. In place of `url`, `module` = `directory` makes OathID do the
+            check of the password with a bind to the directory module of the tenant
+            (`ModuleHookConfig`).
+          oneOf:
+            - allOf:
+                - $ref: '#/components/schemas/HookConfig'
+                - type: [object, 'null']
+                  properties:
+                    url:
+                      type: string
+                      pattern: '^https://'
+            - $ref: '#/components/schemas/ModuleHookConfig'
     HookConfig:
       type: [object, 'null']
       required: [url]
@@ -2155,6 +2432,38 @@ components:
             The Standard Webhooks secret: `whsec_` and 16 to 64 bytes in standard
             Base64. It is required when you add a hook. OathID never returns it.
             A merge patch without `secret` keeps the stored secret.
+    ModuleHookConfig:
+      type: object
+      description: |
+        A `migrate_credential` hook without a URL. OathID does the check of the
+        password with the module of the tenant. The results are the results of the
+        hook:
+
+        - A correct password gives `migrate` with the traits of the mapping of the
+          module. No identifier of the new identity has the verified state.
+        - An incorrect password gives `reject`.
+        - An unknown identifier gives `not_found`.
+        - A different error gives the failure policy.
+
+        The hook is possible only with a module in the slot `directory`. Else the
+        response is `validation_failed` with the pointer
+        `/settings/hooks/migrate_credential/module`. The hook has no `secret`:
+        OathID ignores a secret.
+      required: [module]
+      properties:
+        module:
+          type: string
+          enum: [directory]
+          description: '`directory`: a bind to the directory module of the tenant.'
+        timeout_ms:
+          type: integer
+          minimum: 100
+          maximum: 10000
+          default: 2000
+        failure_policy:
+          type: string
+          enum: [fail_closed, fail_open]
+          default: fail_closed
     Tenant:
       type: object
       required: [id, slug, name, issuer, ui_url, settings, created_at, updated_at]
@@ -2180,12 +2489,64 @@ components:
           example: http://localhost:8000
         settings:
           $ref: '#/components/schemas/TenantSettings'
+        warnings:
+          type: array
+          readOnly: true
+          description: |
+            Read only. Only the read of one tenant (`GET /tenants/{tenant_id}`) gives
+            this member: the codes of the problems of the configuration of the tenant. The admin UI shows each code
+            with the key `warning.<code>`.
+
+            - `breached_passwords_missing`: a flow definition of the tenant has the
+              method `password`, and no bundle of the type `breached_passwords` is
+              loaded. Key `warning.breached_passwords_missing`: "Passwords are on, but
+              no list of breached passwords is loaded."
+            - `migrate_credential_timing`: the tenant has the hook `migrate_credential`
+              and the tenant setting `sign_in_form` = `uniform`. The time of the hook call can
+              show that an identifier is not in the store. Key
+              `warning.migrate_credential_timing`: "The migrate_credential hook can
+              show that an account does not exist, because the sign-in form is
+              uniform."
+            - `sms_smpp_plaintext`: the tenant uses the module `sms.smpp` with `tls`
+              = `false`. The system ID and the password go over the link without
+              encryption. Key `warning.sms_smpp_plaintext`: "The SMPP connector
+              sends the password without encryption."
+
+            Other codes can occur in a subsequent release.
+          items:
+            type: string
+          example: [breached_passwords_missing]
         created_at:
           type: string
           format: date-time
         updated_at:
           type: string
           format: date-time
+    TenantSummary:
+      type: object
+      description: |
+        The summary of a tenant, for the role `support_agent`. It has only these
+        members: no `settings`, no `warnings`, no `domain` and no times. A subsequent
+        release does not add a member without a change of the roles.
+      required: [id, slug, name, issuer, ui_url]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          example: ten_01JF6P
+        slug:
+          type: string
+          example: dev
+        name:
+          type: string
+        issuer:
+          type: string
+          format: uri
+          example: http://localhost:8000
+        ui_url:
+          type: string
+          format: uri
+          example: http://localhost:8000
     TenantCreate:
       type: object
       required: [slug, name]
@@ -2231,8 +2592,11 @@ components:
       properties:
         data:
           type: array
+          description: The tenants. The role `support_agent` gets a `TenantSummary` for each tenant.
           items:
-            $ref: '#/components/schemas/Tenant'
+            oneOf:
+              - $ref: '#/components/schemas/Tenant'
+              - $ref: '#/components/schemas/TenantSummary'
         next_cursor:
           $ref: '#/components/schemas/NextCursor'
     ClientFields:
@@ -2273,10 +2637,22 @@ components:
           items:
             type: string
           default: [openid, profile, email, offline_access]
+          description: |
+            The scopes that the client can get. A removal or an addition of a scope
+            also removes it from the active refresh tokens, the codes and the consents
+            of the client. Thus a refresh after the removal gives tokens
+            without the scope, also when the client gets the scope again. An access
+            token keeps its scopes until it expires. If the client has the grant
+            `refresh_token`, a removal of `offline_access` revokes the refresh tokens
+            of the client.
         token_endpoint_auth_method:
           type: string
-          enum: [none, client_secret_basic, private_key_jwt]
-          description: '`none` is for public clients with PKCE.'
+          enum: [none, client_secret_basic, client_secret_post, private_key_jwt]
+          description: |
+            `none` is for public clients with PKCE. `client_secret_basic` sends the
+            client secret in the HTTP Basic authorization header. `client_secret_post`
+            sends `client_id` and `client_secret` in the form body. A client must use
+            the method of its registration.
         jwks:
           type: [object, 'null']
           description: The public keys of the client for `private_key_jwt`, as a JWK Set.
@@ -2301,8 +2677,10 @@ components:
             authorization request of the client shows the consent step again. The
             tokens of the previous consent stay valid until the person accepts the new
             version. Then a token is valid only if the new consent contains its
-            scopes. A refresh can ask for fewer scopes. An empty value or `null` in a
-            merge patch sets the default.
+            scopes. A refresh can ask for fewer scopes. A removal or an addition of a
+            scope of the client removes that scope from each consent for the client.
+            A consent without scopes is revoked. An empty value or `null` in a merge
+            patch sets the default.
           example: '2026-12'
         ios_app_ids:
           type: array
@@ -2544,6 +2922,20 @@ components:
                   A password hash in the PHC string format or the bcrypt format: it
                   starts with `$argon2id$`, `$pbkdf2-sha256$`, `$scrypt$`, `$2a$`,
                   `$2b$` or `$2y$`.
+    IdentityImportSource:
+      type: object
+      description: |
+        The JSON body of an identity import from a source of the tenant, in place of
+        the NDJSON body.
+      required: [source]
+      properties:
+        source:
+          type: string
+          enum: [directory]
+          description: |
+            `directory`: the accounts of the directory module of the tenant (the slot
+            `directory`).
+          example: directory
     IdentityImportError:
       type: object
       description: One line with an error. It contains no value from the file.
@@ -2930,7 +3322,12 @@ components:
           type: object
           description: |
             A JSON Schema (draft 2020-12) for the traits. A string property with
-            `"x-oathid": {"identifier": "email"}` is an identifier.
+            `"x-oathid": {"identifier": "email"}` is an email identifier. A string
+            property with `"x-oathid": {"identifier": "phone"}` is a phone identifier:
+            OathID keeps the phone number in the E.164 format. The keyword
+            `required` of the schema marks the necessary traits. The step `profile` of
+            the Flow API shows an input for each necessary trait that the identity does
+            not have.
           additionalProperties: true
     IdentitySchema:
       allOf:
@@ -2961,16 +3358,40 @@ components:
           type: array
           description: |
             The sign-in methods of the flow, in the sequence of the UI: `passkey`,
-            `email_code`, `password` and `sms_code`. A tenant enables a method when it
-            adds the method, thus `password` and `sms_code` are off by default. While
-            the tenant setting `sms_countries` is empty, the method `sms_code` gets
-            `400` with the problem `validation_failed`. For the `settings` flow: the
-            credentials that a person can manage, `passkey`, `security_key`, `totp` and
-            `recovery_code`. For the `recovery` flow: the recovery methods,
-            `email_code` and `recovery_code`.
+            `email_code`, `password`, `sms_code` and `magic_link`. A tenant enables a
+            method when it adds the method, thus `password`, `sms_code` and
+            `magic_link` are off by default. While the tenant setting `sms_countries` is
+            empty, the method `sms_code` gets `400` with the problem
+            `validation_failed`. For the method `sms_code`, the identity schema of
+            the flow definition must also have a phone identifier trait. Else the
+            response is `400` with the problem `validation_failed` and the pointer
+            `/methods`. The method `magic_link` sends an email with a sign-in
+            link and a code. For the `settings` flow: the credentials that a person can
+            manage, `passkey`, `security_key`, `totp` and `recovery_code`. For the
+            `recovery` flow: the recovery methods, `email_code` and `recovery_code`.
           items:
             type: string
-            enum: [passkey, email_code, security_key, totp, recovery_code, password, sms_code]
+            enum: [passkey, email_code, security_key, totp, recovery_code, password, sms_code, magic_link]
+        profile_step:
+          type: string
+          enum: [missing_traits, registration]
+          default: missing_traits
+          description: |
+            `sign_in` and `registration` only. When the step `profile` occurs. The
+            keyword `required` of the identity schema marks the necessary traits.
+
+            - `missing_traits`: after each sign-in and each registration, if the
+              identity does not have a necessary trait of the schema of the flow
+              definition.
+            - `registration`: after a registration only.
+
+            An upstream registration that does not give a necessary trait always gets
+            the step. The step shows a trait of the type `string`, `number`, `integer`
+            or `boolean`. It converts the text value of a `number` or `integer` trait
+            to a number before the schema check. The schema of a `sign_in` or
+            `registration` flow definition must not have a necessary trait of the type
+            `object` or `array`. Else the response is `400` with the problem
+            `validation_failed` and the pointer `/schema_id`.
         registration_enabled:
           type: boolean
           description: '`sign_in` only. If `true`, an unknown identifier starts a registration.'
@@ -3204,10 +3625,36 @@ components:
         enabled:
           type: boolean
           description: |
-            Each enabled connection occurs in the `sign_in` and `registration` flows of
-            the tenant. No member of a flow definition selects connections. A disabled
-            connection gives no `redirect` node, and its callback gives
-            `error.connection_failed`.
+            Each enabled connection with `button` = `true` occurs in the `sign_in` and
+            `registration` flows of the tenant. No member of a flow definition selects
+            connections. A disabled connection gives no `redirect` node, and its
+            callback gives `error.connection_failed`.
+        button:
+          type: boolean
+          default: true
+          description: |
+            If `true`, the step `identifier` of the Flow API has a `redirect` node for
+            the connection. If `false`, only the email domains of `domains` go to the
+            connection. A connection without a button and without a domain gets `400`
+            with the problem `validation_failed` and the pointer `/button`.
+        domains:
+          type: array
+          default: []
+          maxItems: 100
+          items:
+            type: string
+          description: |
+            Email domains. The Admin API stores each domain in lowercase, in the IDNA
+            ASCII form. In the step `identifier` of the Flow API, an email address with
+            one of these domains goes to this connection, for each method. OathID
+            matches the domain exactly, without subdomains. A disabled connection
+            routes no domain. A domain belongs to one connection of the tenant only: a
+            domain of a different connection gets `409` with the problem `conflict`.
+            Only the Admin API can add a domain.
+            A connection has a maximum of 100 domains. A connection of the type `saml`
+            is for browser flows only (record 0032, item 81): in a native flow, an
+            address of its domain gets `error.connection_unavailable`.
+          example: [example.com]
         trust_email_verified:
           type: boolean
           description: |
@@ -3329,7 +3776,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/ConnectionFields'
         - type: object
-          required: [id, type, preset, name, enabled, trust_email_verified, client_secret_set, callback_url, created_at, updated_at]
+          required: [id, type, preset, name, enabled, button, domains, trust_email_verified, client_secret_set, callback_url, created_at, updated_at]
           properties:
             id:
               type: string
@@ -3379,6 +3826,114 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/Connection'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    Module:
+      type: object
+      description: A module of the binary. The item has no configuration value and no secret.
+      required: [id, slot, name, interface, built_in, permitted, config_schema]
+      properties:
+        id:
+          type: string
+          description: The module ID.
+          example: sms.twilio
+        slot:
+          type: [string, 'null']
+          description: |
+            The slot of the interface catalog that selects the module, for example
+            `sms.provider`. `null` for a module without a slot, for example a social
+            connector.
+          example: sms.provider
+        name:
+          type: string
+          description: The display name of the module.
+          example: Twilio
+        interface:
+          type: string
+          description: The interface ID of the module (the package, the Go interface and the version).
+          example: sms.Sender/v1
+        built_in:
+          type: boolean
+          description: |
+            `true` for the built-in module of a slot: a tenant without a value for the
+            slot in `settings.modules` uses it.
+        permitted:
+          type: boolean
+          description: |
+            `false` if the deployment refuses the module, for example `sms.console`
+            outside the `dev` role. The admin app then does not offer the module.
+        config_schema:
+          type: [object, 'null']
+          additionalProperties: true
+          description: |
+            The JSON Schema (draft 2020-12) of the configuration of the module, or
+            `null` if the module has no configuration. A member that names a tenant
+            secret has `"x-oathid-secret": true`. Its value is the name of a secret of
+            `/tenants/{tenant_id}/secrets`, never a secret value.
+
+            A member that gives an endpoint of the module has `"x-oathid-host": true`.
+            It is a member of the root `properties` with the type `string`. Its value
+            is an absolute URL with a host, or a host with an optional port. The host
+            of the value is the only host that the module can call for that tenant,
+            in addition to the declared hosts of the module. Outside the `dev` role, a
+            URL with the scheme `http` gets `400 validation_failed`.
+          example:
+            type: object
+            properties:
+              account_sid:
+                type: string
+              auth_token:
+                type: string
+                x-oathid-secret: true
+            required: [account_sid, auth_token]
+    ModuleList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/Module'
+        next_cursor:
+          $ref: '#/components/schemas/NextCursor'
+    TenantSecretWrite:
+      type: object
+      required: [value]
+      properties:
+        value:
+          type: string
+          writeOnly: true
+          maxLength: 8192
+          description: |
+            The secret value, a maximum of 8 KiB (8192 bytes of the UTF-8 value).
+            `maxLength` counts characters, thus it is the exact limit only for ASCII
+            text: a longer value in bytes gets `400 validation_failed` with the code
+            `too_long`. OathID encrypts the value with the master key and never returns
+            it.
+    TenantSecret:
+      type: object
+      description: A secret of the tenant, without its value.
+      required: [name, created_at, updated_at]
+      properties:
+        name:
+          type: string
+          pattern: '^[a-z][a-z0-9_.-]{0,62}$'
+          example: sms_api_token
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+          description: The time of the last change of the value.
+    TenantSecretList:
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data:
+          type: array
+          items:
+            $ref: '#/components/schemas/TenantSecret'
         next_cursor:
           $ref: '#/components/schemas/NextCursor'
     SigningKey:
@@ -3562,7 +4117,12 @@ components:
           type: array
           items:
             type: string
-          description: The assigned tenants. Empty for `owner` and for access to all tenants.
+          description: |
+            The assigned tenants of the key. `["*"]` gives access to all tenants, also
+            to a tenant that is newer than the key. An `owner` key has an empty list
+            and access to all tenants because of its role. For a different role, an
+            empty list gives no tenant.
+          example: [ten_01JF6P]
         created_at:
           type: string
           format: date-time
@@ -3597,7 +4157,11 @@ components:
           type: array
           items:
             type: string
-          description: The assigned tenants. Empty for `owner` and for access to all tenants.
+          description: |
+            The assigned tenants of the key. `["*"]` gives access to all tenants, also
+            to a tenant that is newer than the key. An `owner` key has an empty list
+            and access to all tenants because of its role. For a different role, an
+            empty list gives no tenant.
           example: [ten_01JF6P]
     ApiKeyCreate:
       type: object
@@ -3611,6 +4175,18 @@ components:
           type: array
           items:
             type: string
+          description: |
+            The tenants of the key:
+
+            - For the roles `tenant_admin`, `support_agent` and `auditor`, give at
+              least one tenant ID, or `["*"]` for access to all tenants. `"*"` must be
+              the only item. An empty or missing list gives `400 validation_failed`
+              with the code `required`. `"*"` with a tenant ID gives the code
+              `not_permitted`.
+            - For the role `owner`, do not give a tenant. An owner key has access to
+              all tenants because of its role. A list with an item gives the code
+              `not_permitted`.
+          example: [ten_01JF6P]
     ApiKeyWithSecret:
       allOf:
         - $ref: '#/components/schemas/ApiKey'
