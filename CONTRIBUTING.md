@@ -77,8 +77,9 @@ lefthook runs these hooks (`lefthook.yml`):
 
 CI runs the same checks again, because a person can skip a hook. CI also runs the unit
 tests on the iOS simulator with Xcode 26.6 and Xcode 27.2. The end-to-end tests run the
-sample app against the current and the previous server release, with the two Xcode
-versions. A failure stops the release.
+sample app against the server release of the contract copy (the `ref` in
+`openapi/SOURCE`), with the two Xcode versions. Before 1.0, the SDK supports only that
+server release. A failure stops the release.
 
 ## Developer Certificate of Origin (DCO)
 
@@ -129,7 +130,8 @@ for the people who use the SDK, not as a copy of the commit messages.
   [`changelog.d/README.md`](changelog.d/README.md).
 - The `pre-push` hook and CI run `scripts/release/changelog.sh check`. The check stops
   the push or the build if a fragment is missing or incorrect, or if a change edits a
-  released section of `CHANGELOG.md`.
+  released section of `CHANGELOG.md`. It also stops them if the section
+  `## [Unreleased]` of `CHANGELOG.md` has an entry.
 
 ## Pull requests
 

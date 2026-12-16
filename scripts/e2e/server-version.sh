@@ -1,26 +1,24 @@
 #!/bin/sh
-# Writes the tag of a published release of oathid/oathid (SDK plan, section 5.3:
-# the end-to-end tests run against the current and the previous server release).
+# Writes the tag of the server release of the end-to-end tests: the ref of the
+# contract copy in openapi/SOURCE. Before 1.0, the SDK supports only the server
+# release of its contract. A new server release changes the server of the tests
+# only in the pull request that copies its contract.
 #
-#   scripts/e2e/server-version.sh current     the newest release
-#   scripts/e2e/server-version.sh previous    the release before it
-#
-# The script reads the releases with gh (GH_TOKEN in CI). It ignores drafts and
-# sorts the tags as versions.
+#   scripts/e2e/server-version.sh
 set -eu
-which=${1:?usage: server-version.sh current|previous}
-tags=$(gh api 'repos/oathid/oathid/releases?per_page=50' --jq '.[] | select(.draft == false) | .tag_name' |
-  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -r -V)
-case "$which" in
-  current) tag=$(printf '%s\n' "$tags" | sed -n 1p) ;;
-  previous) tag=$(printf '%s\n' "$tags" | sed -n 2p) ;;
-  *)
-    echo "usage: server-version.sh current|previous" >&2
-    exit 2
-    ;;
-esac
-if [ -z "$tag" ]; then
-  echo "server-version: oathid/oathid has no $which release." >&2
+if [ $# -ne 0 ]; then
+  echo "usage: server-version.sh" >&2
+  exit 2
+fi
+source_file="$(cd "$(dirname "$0")/../.." && pwd)/openapi/SOURCE"
+if [ ! -f "$source_file" ]; then
+  echo "server-version: openapi/SOURCE does not exist." >&2
+  exit 1
+fi
+tag=$(sed -n 's/^ref:[[:space:]]*//p' "$source_file" | head -n 1)
+# A release tag: vX.Y.Z, or vX.Y.Z-<pre-release> (SemVer 2.0.0).
+if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+  echo "server-version: the ref in openapi/SOURCE is not a release tag: '$tag'." >&2
   exit 1
 fi
 echo "$tag"

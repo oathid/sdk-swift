@@ -7,10 +7,12 @@ actions. The end-to-end tests of the SDK run this app on the iOS simulator.
 ## Run the app
 
 1. Start an OathID server with the issuer `http://localhost:8000` and the client
-   `cli_sample`. For example, run the test stack from the root of the repository:
+   `cli_sample`. For example, run the test stack from the root of the repository. The
+   test stack starts the server release of the contract copy:
+   `scripts/e2e/server-version.sh` gives the `ref` in `openapi/SOURCE`.
 
    ```bash
-   scripts/e2e/stack.sh start v0.11.0
+   scripts/e2e/stack.sh start "$(scripts/e2e/server-version.sh)"
    ```
 
    ```bash

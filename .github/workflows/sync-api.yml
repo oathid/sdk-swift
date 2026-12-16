@@ -1,7 +1,10 @@
-# Contract sync (SDK plan, section 5.4). Each day, the workflow compares
-# openapi/SOURCE with the latest release of oathid/oathid. If they are different, it
-# copies api/openapi/ and api/vectors/ of that release (scripts/sync-api.sh) and opens
-# a pull request. CI runs all contract vectors on that pull request.
+# Contract sync. Each day, the workflow compares openapi/SOURCE with the newest
+# published release of oathid/oathid (not a draft, a tag vX.Y.Z). If they are
+# different, it copies api/openapi/ and api/vectors/ of that release
+# (scripts/sync-api.sh) and opens a pull request. CI runs all contract vectors and the
+# end-to-end tests on that pull request. The end-to-end tests start the server release
+# of openapi/SOURCE, thus the workflow waits until the release has the files of these
+# tests: the darwin_arm64 archive, checksums.txt and checksums.txt.sig.
 #
 # The pull request comes from the token of the GitHub App of the project (decision D-4):
 # a pull request of GITHUB_TOKEN starts no workflow without an approval. The repository
@@ -74,7 +77,21 @@ jobs:
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
           current=$(sed -n 's/^ref: //p' openapi/SOURCE)
-          scripts/sync-api.sh
+          release=$(gh api 'repos/oathid/oathid/releases?per_page=50' \
+            --jq '.[] | select(.draft == false) | .tag_name' |
+            grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -r -V | sed -n 1p)
+          if [ -z "$release" ]; then
+            echo "::notice::oathid/oathid has no published release. The contract sync does nothing."
+            exit 0
+          fi
+          assets=$(gh api "repos/oathid/oathid/releases/tags/$release" --jq '.assets[].name')
+          for file in "oathid_${release#v}_darwin_arm64.tar.gz" checksums.txt checksums.txt.sig; do
+            if ! printf '%s\n' "$assets" | grep -qxF "$file"; then
+              echo "::notice::The release $release has no $file yet. The next run copies its contract."
+              exit 0
+            fi
+          done
+          scripts/sync-api.sh "$release"
           latest=$(sed -n 's/^ref: //p' openapi/SOURCE)
           if git diff --quiet -- openapi; then
             echo "openapi/ has the contract of $latest. No change."

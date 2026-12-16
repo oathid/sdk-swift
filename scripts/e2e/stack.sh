@@ -3,7 +3,7 @@
 # server binary of an oathid/oathid release, PostgreSQL 17 and Mailpit. GitHub-hosted
 # macOS runners have no service containers, thus the stack runs on the runner.
 #
-#   scripts/e2e/stack.sh start <server version>   for example v0.9.2
+#   scripts/e2e/stack.sh start <server version>   the tag of a release
 #   scripts/e2e/stack.sh configure
 #   scripts/e2e/stack.sh stop
 #

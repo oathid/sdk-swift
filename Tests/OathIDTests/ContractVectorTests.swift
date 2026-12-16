@@ -293,8 +293,6 @@ struct ContractVectorTests {
       try signIn(store, accessToken: accessToken, expiresIn: 600, configuration: configuration)
     }
     let flowID = params["flow_id"] as? String ?? "flw_vector"
-    // The parameter flow_type of oathid v0.11.1, else the type from the access token.
-    let flowType = params["flow_type"] as? String ?? (accessToken == nil ? "sign_in" : "settings")
     let path = expected["path"] as? String ?? ""
     let method = expected["method"] as? String ?? "GET"
     switch operation {
@@ -308,6 +306,8 @@ struct ContractVectorTests {
         maxAge: params["max_age"] as? Int, scopes: scopes, locale: params["locale"] as? String)
       _ = try await oathid.start(FlowType(rawValue: type), options: options)
     case "getFlow", "submitFlow", "cancelFlow":
+      // Each vector of a read, a submit or a cancel gives the type of its flow.
+      let flowType = try #require(params["flow_type"] as? String, "\(operation): no parameter flow_type")
       let body = expected["body"] as? [String: Any]
       let stepName = body?["step"] as? String ?? "identifier"
       try saveContext(
