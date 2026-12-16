@@ -166,10 +166,14 @@ jobs:
           # Cosign writes the signature to the transparency log Rekor. If Rekor
           # is not available after the tag, the signature stops the release.
           # This check stops the release before the tag instead.
-          if ! curl -fsS --retry 3 --max-time 30 -o /dev/null https://rekor.sigstore.dev/api/v1/log; then
-            echo "::error::The transparency log Rekor (rekor.sigstore.dev) is not available. The release stops before the tag. Start the release again later."
-            exit 1
-          fi
+          # The checks of the signatures get the public key of Rekor from the
+          # Sigstore TUF repository, thus it must also be available.
+          for url in https://rekor.sigstore.dev/api/v1/log https://tuf-repo-cdn.sigstore.dev/timestamp.json; do
+            if ! curl -fsS --retry 3 --max-time 30 -o /dev/null "$url"; then
+              echo "::error::$url is not available. The release stops before the tag. Start the release again later."
+              exit 1
+            fi
+          done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
       # Before the tag. Only a run on the branch main can push to main. No
       # fallback to GITHUB_TOKEN: without the deploy key, the push cannot bypass
@@ -372,6 +376,12 @@ jobs:
           if [ "$SIGN" = true ]; then
             cosign verify-blob --key "$release/cosign.pub" \
               --bundle "$release/checksums.txt.bundle" "$release/checksums.txt"
+            # The air-gap procedure uses the .sig file: it must have the
+            # signature of the bundle.
+            if [ "$(cat "$release/checksums.txt.sig")" != "$(jq -r .base64Signature "$release/checksums.txt.bundle")" ]; then
+              echo "::error::checksums.txt.sig does not have the signature of checksums.txt.bundle."
+              exit 1
+            fi
             echo "Rekor log index of checksums.txt: $(jq -r .rekorBundle.Payload.logIndex "$release/checksums.txt.bundle")"
           fi
           (cd "$release" && sha256sum --check --strict checksums.txt)
