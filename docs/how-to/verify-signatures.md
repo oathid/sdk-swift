@@ -5,9 +5,17 @@ records the commit of the tag in `Package.resolved`, and it examines no signatur
 GitHub release also has a source archive and a signed checksum file. Use them to
 examine the source of a release, for example before a review or in an air gap.
 
-The signature uses a key. It is not in the public transparency log (Rekor). Thus you can
-examine it without access to the internet. The commands on this page are for cosign
-v2.6.6.
+The signature uses a key. Cosign also writes the signature to Rekor, the public
+transparency log of Sigstore. A log entry is a public record of a signature: it has the
+signature, the public key and the SHA-256 digest of `checksums.txt`. Thus a signature
+from a stolen private key also shows in the log.
+
+- With access to the internet, examine the signature with the public key and with its
+  log entry.
+- Without access to the internet, examine the signature with the public key only.
+
+A release with a log entry has the file `checksums.txt.bundle`. The earlier releases
+have no log entry. The commands on this page are for cosign v2.6.6.
 
 ## Release files
 
@@ -16,6 +24,7 @@ v2.6.6.
 | `oathid-sdk-swift-X.Y.Z.tar.gz` | The source of the tag (`git archive`) |
 | `checksums.txt` | The SHA-256 checksum of the source archive |
 | `checksums.txt.sig` | The signature of `checksums.txt` |
+| `checksums.txt.bundle` | The signature of `checksums.txt` and the proof of its log entry in Rekor |
 | `cosign.pub` | The public key |
 
 ## Get the public key
@@ -48,14 +57,25 @@ problem. [SECURITY.md](../../SECURITY.md) gives the procedure.
    cd oathid-sdk-swift-0.1.0
    ```
 
-3. Examine the signature of `checksums.txt`:
+3. Examine the signature of `checksums.txt` with its log entry:
+
+   ```bash
+   cosign verify-blob --key cosign.pub --bundle checksums.txt.bundle checksums.txt
+   ```
+
+   The command writes `Verified OK`. Cosign examines the signature with the public key
+   of the project, and the log entry with the public key of Rekor. Cosign gets the
+   public key of Rekor from the Sigstore TUF repository.
+
+   Without access to the internet, or for a release without `checksums.txt.bundle`,
+   examine the signature with the public key only:
 
    ```bash
    cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --signature checksums.txt.sig checksums.txt
    ```
 
    The command writes `Verified OK`. Cosign also shows a warning about the transparency
-   log. This warning is normal.
+   log. This warning is normal for this command.
 
 4. Examine the checksum of the source archive:
 
@@ -65,7 +85,18 @@ problem. [SECURITY.md](../../SECURITY.md) gives the procedure.
 
    The line shows `OK`.
 
-If a command shows an error, do not use the files.
+5. Optional: read the log entry in Rekor. Get the log index:
+
+   ```bash
+   jq .rekorBundle.Payload.logIndex checksums.txt.bundle
+   ```
+
+   Open `https://search.sigstore.dev/?logIndex=<index>` in a browser. The entry has the
+   public key of the project and the SHA-256 digest of `checksums.txt`.
+
+If a command shows an error, do not use the files. The error `signature not found in
+transparency log` for a release with `checksums.txt.bundle` is also a problem: tell the
+maintainers.
 
 ## Compare the archive with the tag
 
