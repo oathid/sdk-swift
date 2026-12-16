@@ -16,7 +16,8 @@ if [ ! -f "$source_file" ]; then
   exit 1
 fi
 tag=$(sed -n 's/^ref:[[:space:]]*//p' "$source_file" | head -n 1)
-if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+# A release tag: vX.Y.Z, or vX.Y.Z-<pre-release> (SemVer 2.0.0).
+if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
   echo "server-version: the ref in openapi/SOURCE is not a release tag: '$tag'." >&2
   exit 1
 fi
