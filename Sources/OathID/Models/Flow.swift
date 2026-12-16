@@ -186,8 +186,7 @@ extension Flow: Decodable {
     let container = try decoder.container(keyedBy: CodingKeys.self)
     id = try container.decode(String.self, forKey: .id)
     type = try container.decode(FlowType.self, forKey: .type)
-    // The previous API version can omit the mode. The SDK uses native mode only.
-    mode = try container.decodeIfPresent(FlowMode.self, forKey: .mode) ?? .native
+    mode = try container.decode(FlowMode.self, forKey: .mode)
     state = try container.decode(FlowState.self, forKey: .state)
     clientID = try container.decodeIfPresent(String.self, forKey: .clientID)
     locale = try container.decodeIfPresent(String.self, forKey: .locale) ?? ""

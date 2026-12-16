@@ -164,9 +164,10 @@ struct ContractDecodeTests {
     #expect(flow.json["future"] == [1, 2, 3])
   }
 
-  @Test func previousVersionWithoutMode() throws {
+  @Test func missingModeFails() {
     let text = Fixtures.flow().replacingOccurrences(of: #""mode":"native","#, with: "")
-    #expect(try decode(text).mode == .native)
+    #expect(!text.contains(#""mode""#))
+    #expect(throws: DecodingError.self) { try decode(text) }
   }
 
   @Test func fractionalSeconds() throws {

@@ -59,20 +59,6 @@ struct FlowContext: Codable, Sendable, Equatable {
     self.expiresAt = expiresAt
     self.traceID = traceID
   }
-
-  init(from decoder: Decoder) throws {
-    let container = try decoder.container(keyedBy: CodingKeys.self)
-    flowID = try container.decode(String.self, forKey: .flowID)
-    flowType = try container.decode(String.self, forKey: .flowType)
-    flowToken = try container.decode(String.self, forKey: .flowToken)
-    codeVerifier = try container.decode(String.self, forKey: .codeVerifier)
-    state = try container.decode(String.self, forKey: .state)
-    nonce = try container.decode(String.self, forKey: .nonce)
-    redirectURI = try container.decodeIfPresent(String.self, forKey: .redirectURI)
-    expiresAt = try container.decode(Date.self, forKey: .expiresAt)
-    traceID = try container.decode(String.self, forKey: .traceID)
-    codeSent = try container.decodeIfPresent(Bool.self, forKey: .codeSent) ?? false
-  }
 }
 
 /// The secret values of a flow start: the PKCE verifier, `state` and `nonce`. The

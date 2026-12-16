@@ -154,6 +154,21 @@ struct FlowClientTests {
     #expect(store.keys.isEmpty)
   }
 
+  @Test func storedStateWithoutCodeSentIsRemoved() async throws {
+    let server = FakeSignInServer()
+    let store = MemoryStore()
+    let key = Fixtures.configuration.storeKey("flow.sign_in")
+    let context = FlowContext(
+      flowID: "flw_01", flowType: "sign_in", flowToken: "ft", codeVerifier: "v", state: "s", nonce: "n",
+      redirectURI: nil, expiresAt: Date().addingTimeInterval(600), traceID: "t")
+    var object = try #require(
+      try JSONSerialization.jsonObject(with: JSONEncoder().encode(context)) as? [String: Any])
+    #expect(object.removeValue(forKey: "codeSent") != nil)
+    try store.write(try JSONSerialization.data(withJSONObject: object), for: key)
+    #expect(try await client(server, store: store).resume(.signIn) == nil)
+    #expect(store.keys.isEmpty)
+  }
+
   @Test func newStartReplacesTheFlowOfTheSameType() async throws {
     let server = FakeSignInServer()
     server.transport.always("DELETE", "/v1/flows/flw_01", .empty(204))
