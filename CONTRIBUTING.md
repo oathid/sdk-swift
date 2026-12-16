@@ -77,8 +77,8 @@ lefthook runs these hooks (`lefthook.yml`):
 
 CI runs the same checks again, because a person can skip a hook. CI also runs the unit
 tests on the iOS simulator with Xcode 26.6 and Xcode 27.2. The end-to-end tests run the
-sample app against the current and the previous server release, with the two Xcode
-versions. A failure stops the release.
+sample app against the current server release, with the two Xcode versions. Before 1.0,
+the SDK supports only the current server release. A failure stops the release.
 
 ## Developer Certificate of Origin (DCO)
 

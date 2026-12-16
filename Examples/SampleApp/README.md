@@ -8,11 +8,11 @@ actions. The end-to-end tests of the SDK run this app on the iOS simulator.
 
 1. Start an OathID server with the issuer `http://localhost:8000` and the client
    `cli_sample`. For example, run the test stack of the current server release from the
-   root of the repository. `scripts/e2e/server-version.sh current` gives the tag of that
-   release. It uses the GitHub CLI (`gh`).
+   root of the repository. `scripts/e2e/server-version.sh` gives the tag of that release.
+   It uses the GitHub CLI (`gh`).
 
    ```bash
-   scripts/e2e/stack.sh start "$(scripts/e2e/server-version.sh current)"
+   scripts/e2e/stack.sh start "$(scripts/e2e/server-version.sh)"
    ```
 
    ```bash
