@@ -1303,6 +1303,124 @@
       }
     },
     {
+      "id": "sign_in.native.profile",
+      "description": "The profile step: one input for each necessary trait of the identity schema that the identity does not have. A string trait gives text, and an integer trait gives text with inputmode numeric.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": null,
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "step": {
+            "name": "profile",
+            "nodes": [
+              {
+                "type": "text",
+                "name": "profile_intro",
+                "text": {
+                  "key": "info.profile",
+                  "text": "Complete your profile to continue.",
+                  "type": "info"
+                },
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "traits.name",
+                "input_type": "text",
+                "required": true,
+                "label": {
+                  "key": "field.name",
+                  "text": "Name"
+                },
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "traits.customer_number",
+                "input_type": "text",
+                "required": true,
+                "label": {
+                  "key": "field.customer_number",
+                  "text": "Customer number"
+                },
+                "attributes": {
+                  "inputmode": "numeric"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "value": "submit",
+                "label": {
+                  "key": "button.continue",
+                  "text": "Continue"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": null,
+          "step": {
+            "name": "profile",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "profile_intro",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "traits.name",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "traits.customer_number",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
       "id": "sign_in.native.completed",
       "description": "A completed native sign-in: the result authorization_code.",
       "source": "flow_api",
@@ -7961,6 +8079,753 @@
       }
     },
     {
+      "id": "sign_in.native.identifier.sms",
+      "description": "The identifier step of a tenant with email codes and SMS codes: the input accepts an email address or a phone number, with a hint, and the SMS button follows the email button.",
+      "source": "flow_api",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": null,
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "step": {
+            "name": "identifier",
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "input_type": "text",
+                "required": true,
+                "label": {
+                  "key": "field.identifier_any",
+                  "text": "Email address or phone number"
+                },
+                "hint": {
+                  "key": "hint.identifier_phone",
+                  "text": "Use the international format, for example +44 20 7946 0000."
+                },
+                "attributes": {
+                  "autocomplete": "username webauthn"
+                },
+                "messages": []
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "ceremony": "get",
+                "mediation": "conditional",
+                "options": {
+                  "challenge": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+                  "timeout": 300000,
+                  "rpId": "localhost",
+                  "userVerification": "preferred"
+                },
+                "label": {
+                  "key": "button.passkey",
+                  "text": "Sign in with a passkey"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "email_code",
+                "label": {
+                  "key": "button.email_code",
+                  "text": "Email me a code"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "sms_code",
+                "label": {
+                  "key": "button.sms_code",
+                  "text": "Text me a code"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "csrf_token": null,
+          "step": {
+            "name": "identifier",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.native.identifier.phone_country",
+      "description": "A phone number of a region that is not in the tenant setting sms_countries: status 400 with the message on the node identifier.",
+      "source": "flow_api",
+      "response": {
+        "status": 400,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": null,
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "step": {
+            "name": "identifier",
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "input_type": "text",
+                "required": true,
+                "label": {
+                  "key": "field.identifier_any",
+                  "text": "Email address or phone number"
+                },
+                "hint": {
+                  "key": "hint.identifier_phone",
+                  "text": "Use the international format, for example +44 20 7946 0000."
+                },
+                "attributes": {
+                  "autocomplete": "username webauthn"
+                },
+                "messages": [
+                  {
+                    "key": "error.phone_country",
+                    "text": "You cannot use a phone number from this country.",
+                    "type": "error"
+                  }
+                ]
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "ceremony": "get",
+                "mediation": "conditional",
+                "options": {
+                  "challenge": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+                  "timeout": 300000,
+                  "rpId": "localhost",
+                  "userVerification": "preferred"
+                },
+                "label": {
+                  "key": "button.passkey",
+                  "text": "Sign in with a passkey"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "email_code",
+                "label": {
+                  "key": "button.email_code",
+                  "text": "Email me a code"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "sms_code",
+                "label": {
+                  "key": "button.sms_code",
+                  "text": "Text me a code"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": null,
+          "step": {
+            "name": "identifier",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "group": null,
+                "messages": [
+                  "error.phone_country"
+                ]
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.native.code.sms",
+      "description": "The code step of an SMS code: the masked phone number in the context of the text node, with the country code and the last two digits only.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": null,
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "step": {
+            "name": "code",
+            "nodes": [
+              {
+                "type": "text",
+                "name": "code_sent",
+                "text": {
+                  "key": "info.code_sent",
+                  "text": "We sent a code to {address}.",
+                  "type": "info",
+                  "context": {
+                    "address": "+44 •••••••• 00"
+                  }
+                },
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code",
+                "input_type": "code",
+                "required": true,
+                "label": {
+                  "key": "field.code",
+                  "text": "Code"
+                },
+                "attributes": {
+                  "autocomplete": "one-time-code",
+                  "inputmode": "numeric",
+                  "maxlength": "6",
+                  "pattern": "[0-9]{6}"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "value": "submit",
+                "label": {
+                  "key": "button.continue",
+                  "text": "Continue"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "value": "resend",
+                "label": {
+                  "key": "button.resend",
+                  "text": "Send a new code"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": null,
+          "step": {
+            "name": "code",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "code_sent",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "registration.native.identifier.sms",
+      "description": "The start response of a registration with SMS codes only: an input of the type tel with the hint, and the SMS button.",
+      "source": "flow_api",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "registration",
+          "mode": "native",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": null,
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "step": {
+            "name": "identifier",
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "input_type": "tel",
+                "required": true,
+                "label": {
+                  "key": "field.identifier_phone",
+                  "text": "Phone number"
+                },
+                "hint": {
+                  "key": "hint.identifier_phone",
+                  "text": "Use the international format, for example +44 20 7946 0000."
+                },
+                "attributes": {
+                  "autocomplete": "tel"
+                },
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "name",
+                "input_type": "text",
+                "required": false,
+                "label": {
+                  "key": "field.name",
+                  "text": "Name"
+                },
+                "attributes": {
+                  "autocomplete": "name"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "sms_code",
+                "label": {
+                  "key": "button.sms_code",
+                  "text": "Text me a code"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "registration",
+          "mode": "native",
+          "state": "active",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "csrf_token": null,
+          "step": {
+            "name": "identifier",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "name",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.browser.identifier.magic_link",
+      "description": "The identifier step of a tenant with sign-in links: the button magic_link after the email code. A native flow has the same button.",
+      "source": "flow_api",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": "http://localhost:3000/account",
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "identifier",
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "input_type": "email",
+                "required": true,
+                "label": {
+                  "key": "field.identifier",
+                  "text": "Email address"
+                },
+                "attributes": {
+                  "autocomplete": "username webauthn"
+                },
+                "messages": []
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "ceremony": "get",
+                "mediation": "conditional",
+                "options": {
+                  "challenge": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+                  "timeout": 300000,
+                  "rpId": "localhost",
+                  "userVerification": "preferred"
+                },
+                "label": {
+                  "key": "button.passkey",
+                  "text": "Sign in with a passkey"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "email_code",
+                "label": {
+                  "key": "button.email_code",
+                  "text": "Email me a code"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "value": "magic_link",
+                "label": {
+                  "key": "button.magic_link",
+                  "text": "Email me a sign-in link"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "identifier",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.browser.code.magic_link",
+      "description": "The code step after the button magic_link in browser mode: the email has a sign-in link and the code, and the text node uses info.link_sent. In native mode, the email has the code only, and the text node uses info.code_sent.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "client_id": "cli_sample",
+          "return_to": "http://localhost:3000/account",
+          "locale": "en",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "code",
+            "nodes": [
+              {
+                "type": "text",
+                "name": "code_sent",
+                "text": {
+                  "key": "info.link_sent",
+                  "text": "We sent a sign-in link and a code to {address}.",
+                  "type": "info",
+                  "context": {
+                    "address": "a...@example.com"
+                  }
+                },
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code",
+                "input_type": "code",
+                "required": true,
+                "label": {
+                  "key": "field.code",
+                  "text": "Code"
+                },
+                "attributes": {
+                  "autocomplete": "one-time-code",
+                  "inputmode": "numeric",
+                  "maxlength": "6",
+                  "pattern": "[0-9]{6}"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "value": "submit",
+                "label": {
+                  "key": "button.continue",
+                  "text": "Continue"
+                },
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "value": "resend",
+                "label": {
+                  "key": "button.resend",
+                  "text": "Send a new code"
+                },
+                "messages": []
+              }
+            ],
+            "messages": []
+          },
+          "result": null
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "code",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "code_sent",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
       "id": "sign_in.browser.identifier.connections",
       "description": "A browser sign-in with the method password and two connections: the password button, and a redirect node for each connection with its start URL.",
       "source": "flow_api",
@@ -8114,6 +8979,483 @@
               {
                 "type": "redirect",
                 "name": "connection",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.native.identifier.connections",
+      "description": "A native sign-in with return_to and two connections: the start URL of each redirect node has the query parameter start, with one value for the flow. The app opens the URL in the system browser.",
+      "source": "flow_api",
+      "response": {
+        "status": 201,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "client_id": "cli_sample",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "locale": "en",
+          "mode": "native",
+          "result": null,
+          "return_to": "dev.oathid.sample:/callback",
+          "state": "active",
+          "step": {
+            "messages": [],
+            "name": "identifier",
+            "nodes": [
+              {
+                "attributes": {
+                  "autocomplete": "username webauthn"
+                },
+                "input_type": "email",
+                "label": {
+                  "key": "field.identifier",
+                  "text": "Email address"
+                },
+                "messages": [],
+                "name": "identifier",
+                "required": true,
+                "type": "input"
+              },
+              {
+                "ceremony": "get",
+                "label": {
+                  "key": "button.passkey",
+                  "text": "Sign in with a passkey"
+                },
+                "mediation": "conditional",
+                "messages": [],
+                "name": "passkey",
+                "options": {
+                  "challenge": "EBESExQVFhcYGRobHB0eHyAhIiMkJSYnKCkqKywtLi8",
+                  "rpId": "localhost",
+                  "timeout": 300000,
+                  "userVerification": "preferred"
+                },
+                "type": "passkey"
+              },
+              {
+                "label": {
+                  "key": "button.email_code",
+                  "text": "Email me a code"
+                },
+                "messages": [],
+                "name": "method",
+                "type": "button",
+                "value": "email_code"
+              },
+              {
+                "label": {
+                  "context": {
+                    "name": "Google"
+                  },
+                  "key": "button.connection",
+                  "text": "Continue with Google"
+                },
+                "name": "connection",
+                "provider": "google",
+                "type": "redirect",
+                "url": "http://localhost:8000/v1/flows/flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC/connections/con_01KCQ0Z4G8V6M3T9R2B7N5W1XN?start=c2FtcGxlLXN0YXJ0LXZhbHVlLTAwMDAwMDAwMDAwMDA",
+                "value": "con_01KCQ0Z4G8V6M3T9R2B7N5W1XN"
+              },
+              {
+                "label": {
+                  "context": {
+                    "name": "Example Corp"
+                  },
+                  "key": "button.connection",
+                  "text": "Continue with Example Corp"
+                },
+                "name": "connection",
+                "provider": "saml",
+                "type": "redirect",
+                "url": "http://localhost:8000/v1/flows/flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC/connections/con_01KCQ0Z4G8V6M3T9R2B7N5W1XP?start=c2FtcGxlLXN0YXJ0LXZhbHVlLTAwMDAwMDAwMDAwMDA",
+                "value": "con_01KCQ0Z4G8V6M3T9R2B7N5W1XP"
+              }
+            ]
+          },
+          "type": "sign_in"
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": "c2FtcGxlLWZsb3ctdG9rZW4tMDAwMDAwMDAwMDAwMDA",
+          "csrf_token": null,
+          "step": {
+            "name": "identifier",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "input",
+                "name": "identifier",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "passkey",
+                "name": "passkey",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "method",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "redirect",
+                "name": "connection",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "redirect",
+                "name": "connection",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.native.connection_return",
+      "description": "The step after the start URL in native mode: the app sends the one-time code of the return URI and the PKCE verifier in the hidden inputs.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "client_id": "cli_sample",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "locale": "en",
+          "mode": "native",
+          "result": null,
+          "return_to": "dev.oathid.sample:/callback",
+          "state": "active",
+          "step": {
+            "messages": [],
+            "name": "connection_return",
+            "nodes": [
+              {
+                "messages": [],
+                "name": "connection_wait",
+                "text": {
+                  "context": {
+                    "name": "Google"
+                  },
+                  "key": "info.connection_wait",
+                  "text": "Complete the sign-in with {name} in the browser.",
+                  "type": "info"
+                },
+                "type": "text"
+              },
+              {
+                "input_type": "hidden",
+                "label": {
+                  "key": "field.code",
+                  "text": "Code"
+                },
+                "messages": [],
+                "name": "code",
+                "required": true,
+                "type": "input"
+              },
+              {
+                "input_type": "hidden",
+                "label": {
+                  "key": "field.code_verifier",
+                  "text": "Code verifier"
+                },
+                "messages": [],
+                "name": "code_verifier",
+                "required": true,
+                "type": "input"
+              },
+              {
+                "label": {
+                  "key": "button.use_other_method",
+                  "text": "Use a different method"
+                },
+                "messages": [],
+                "name": "action",
+                "type": "button",
+                "value": "cancel"
+              }
+            ]
+          },
+          "type": "sign_in"
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "native",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": null,
+          "step": {
+            "name": "connection_return",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "connection_wait",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "input",
+                "name": "code_verifier",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.browser.connection",
+      "description": "The domain routing: the email address has a domain of a connection. The UI opens the start URL of the redirect node without a click only in the response of the submit.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "client_id": "cli_sample",
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "locale": "en",
+          "mode": "browser",
+          "result": null,
+          "return_to": "http://localhost:3000/account",
+          "state": "active",
+          "step": {
+            "messages": [],
+            "name": "connection",
+            "nodes": [
+              {
+                "messages": [],
+                "name": "connection_domain",
+                "text": {
+                  "context": {
+                    "name": "Example Corp"
+                  },
+                  "key": "info.connection_domain",
+                  "text": "Your organization uses {name} for the sign-in.",
+                  "type": "info"
+                },
+                "type": "text"
+              },
+              {
+                "label": {
+                  "context": {
+                    "name": "Example Corp"
+                  },
+                  "key": "button.connection",
+                  "text": "Continue with Example Corp"
+                },
+                "name": "connection",
+                "provider": "saml",
+                "type": "redirect",
+                "url": "http://localhost:8000/v1/flows/flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC/connections/con_01KCQ0Z4G8V6M3T9R2B7N5W1XP",
+                "value": "con_01KCQ0Z4G8V6M3T9R2B7N5W1XP"
+              },
+              {
+                "label": {
+                  "key": "button.change_identifier",
+                  "text": "Use a different email address"
+                },
+                "messages": [],
+                "name": "action",
+                "type": "button",
+                "value": "back"
+              }
+            ]
+          },
+          "type": "sign_in"
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "connection",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "connection_domain",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "redirect",
+                "name": "connection",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              }
+            ]
+          },
+          "result": null
+        },
+        "unknown": [],
+        "ignored": []
+      }
+    },
+    {
+      "id": "sign_in.browser.link_connection",
+      "description": "The link of a connection after a sign-in with a method of the identity: the text with the provider account, and the buttons link and skip.",
+      "source": "flow_api",
+      "response": {
+        "status": 200,
+        "headers": {
+          "Content-Type": "application/json"
+        },
+        "body": {
+          "client_id": "cli_sample",
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "expires_at": "2026-12-14T09:15:00Z",
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "issued_at": "2026-12-14T09:00:00Z",
+          "locale": "en",
+          "mode": "browser",
+          "result": null,
+          "return_to": "http://localhost:3000/account",
+          "state": "active",
+          "step": {
+            "messages": [],
+            "name": "link_connection",
+            "nodes": [
+              {
+                "messages": [],
+                "name": "link_connection",
+                "text": {
+                  "context": {
+                    "account": "ada@example.com",
+                    "name": "Google"
+                  },
+                  "key": "info.connection_link",
+                  "text": "Link the {name} account {account} to your account? Then you can sign in with {name}.",
+                  "type": "info"
+                },
+                "type": "text"
+              },
+              {
+                "label": {
+                  "context": {
+                    "name": "Google"
+                  },
+                  "key": "button.connection_link",
+                  "text": "Link Google"
+                },
+                "messages": [],
+                "name": "action",
+                "type": "button",
+                "value": "link"
+              },
+              {
+                "label": {
+                  "key": "button.skip",
+                  "text": "Not now"
+                },
+                "messages": [],
+                "name": "action",
+                "type": "button",
+                "value": "skip"
+              }
+            ]
+          },
+          "type": "sign_in"
+        }
+      },
+      "expect": {
+        "outcome": "flow",
+        "flow": {
+          "id": "flw_01KCQ0Z4G8V6M3T9R2B7N5W1XC",
+          "type": "sign_in",
+          "mode": "browser",
+          "state": "active",
+          "flow_token": null,
+          "csrf_token": "c2FtcGxlLWNzcmYtdG9rZW4tMDAx",
+          "step": {
+            "name": "link_connection",
+            "messages": [],
+            "nodes": [
+              {
+                "type": "text",
+                "name": "link_connection",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
+                "group": null,
+                "messages": []
+              },
+              {
+                "type": "button",
+                "name": "action",
                 "group": null,
                 "messages": []
               }
