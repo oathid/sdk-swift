@@ -177,10 +177,11 @@ jobs:
   # The end-to-end tests of the sample app on the iOS simulator. GitHub-hosted macOS
   # runners have no service containers: the job starts the darwin_arm64 server binary
   # of an oathid/oathid release after a check of its cosign signature, PostgreSQL 17
-  # (Homebrew) and Mailpit. Before 1.0, the SDK supports only the current server
-  # release: the tests run against that release, with Xcode 26.6 and Xcode 27.2. The
-  # job names do not have the server version, thus a new server release does not
-  # change the required checks.
+  # (Homebrew) and Mailpit. Before 1.0, the SDK supports only the server release of
+  # its contract copy: the tests run against the ref in openapi/SOURCE, with Xcode
+  # 26.6 and Xcode 27.2. Thus a new server release changes the server of the tests
+  # only in the pull request that copies its contract. The job names do not have the
+  # server version, thus a new server release does not change the required checks.
   e2e:
     name: End-to-end tests (Xcode ${{ matrix.xcode }})
     runs-on: ${{ matrix.runner }}
@@ -199,10 +200,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Current server release
+      - name: Server release of the contract copy (openapi/SOURCE)
         id: server
-        env:
-          GH_TOKEN: ${{ github.token }}
         run: |
           version=$(scripts/e2e/server-version.sh)
           echo "oathid $version"
@@ -246,8 +245,9 @@ jobs:
           fi
 
   # The release after all jobs pass on a push to main (records 0018 and 0026). The
-  # end-to-end jobs are in the list: a failure against the current server release
-  # stops the release. A skipped job does not stop it, a failed or cancelled job does.
+  # end-to-end jobs are in the list: a failure against the server release of the
+  # contract copy stops the release. A skipped job does not stop it, a failed or
+  # cancelled job does.
   release:
     name: Release the next version
     needs: [commits, workflows, lint, licenses, contract, build-result, quickstart, e2e-result]

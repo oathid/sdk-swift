@@ -1,21 +1,23 @@
 #!/bin/sh
-# Writes the tag of the current release of oathid/oathid: the newest published
-# release. Before 1.0, the SDK supports only the current server release, thus the
-# end-to-end tests run against that release.
+# Writes the tag of the server release of the end-to-end tests: the ref of the
+# contract copy in openapi/SOURCE. Before 1.0, the SDK supports only the server
+# release of its contract. A new server release changes the server of the tests
+# only in the pull request that copies its contract.
 #
 #   scripts/e2e/server-version.sh
-#
-# The script reads the releases with gh (GH_TOKEN in CI). It ignores drafts and
-# sorts the tags as versions.
 set -eu
 if [ $# -ne 0 ]; then
   echo "usage: server-version.sh" >&2
   exit 2
 fi
-tag=$(gh api 'repos/oathid/oathid/releases?per_page=50' --jq '.[] | select(.draft == false) | .tag_name' |
-  grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -r -V | sed -n 1p)
-if [ -z "$tag" ]; then
-  echo "server-version: oathid/oathid has no release." >&2
+source_file="$(cd "$(dirname "$0")/../.." && pwd)/openapi/SOURCE"
+if [ ! -f "$source_file" ]; then
+  echo "server-version: openapi/SOURCE does not exist." >&2
+  exit 1
+fi
+tag=$(sed -n 's/^ref:[[:space:]]*//p' "$source_file" | head -n 1)
+if ! printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+  echo "server-version: the ref in openapi/SOURCE is not a release tag: '$tag'." >&2
   exit 1
 fi
 echo "$tag"
