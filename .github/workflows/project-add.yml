@@ -1,0 +1,36 @@
+# Add each new, reopened or transferred issue to the project board of OathID
+# (https://github.com/orgs/oathid/projects/1). The GitHub Free plan permits only
+# one built-in "Auto-add to project" workflow, and oathid/oathid uses it. Thus the
+# other repositories use this workflow. The project workflow "Item added to
+# project" sets the status of the item. This workflow does not set a status.
+#
+# The token comes from the GitHub App of the project: the organization variable
+# PROJECT_APP_CLIENT_ID and the organization secret PROJECT_APP_PRIVATE_KEY. The
+# workflow does not use GITHUB_TOKEN, thus it has no permissions.
+name: Add issues to the project
+
+on:
+  issues:
+    types: [opened, reopened, transferred]
+
+permissions: {}
+
+jobs:
+  add:
+    name: Add the issue to the project
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Get a token of the GitHub App of the project
+        id: app-token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PROJECT_APP_CLIENT_ID }}
+          private-key: ${{ secrets.PROJECT_APP_PRIVATE_KEY }}
+          owner: oathid
+
+      - name: Add the issue to the project
+        uses: actions/add-to-project@f2c1f1fa649a891be84948ea89b5dfba1526ef05 # v2.0.1
+        with:
+          project-url: https://github.com/orgs/oathid/projects/1
+          github-token: ${{ steps.app-token.outputs.token }}
