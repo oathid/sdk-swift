@@ -6,8 +6,8 @@
 # holds the deploy key and the cosign secrets. The workflow:
 #   1. Gives the next version from the Conventional Commits since the last tag
 #      (scripts/release/next-version.sh). No releasable commit: no release.
-#   2. Selects the signing mode. A missing secret or an incorrect key stops the
-#      release before the tag.
+#   2. Selects the signing mode. A missing secret, an incorrect key or a Rekor
+#      outage stops the release before the tag.
 #   3. Moves the fragments of changelog.d/ into CHANGELOG.md, commits
 #      "docs(changelog): release x.y.z", tags that commit and pushes the commit
 #      and the tag vX.Y.Z in one atomic push over SSH, with the deploy key
@@ -18,12 +18,15 @@
 #   4. Swift Package Manager reads the tag: the tag is the release. No package
 #      registry and no CocoaPods.
 #   5. Makes the source archive of the tag (git archive), checksums.txt and its
-#      cosign signature (a key, no transparency log), and the GitHub release with
-#      the section of the version in CHANGELOG.md as its text. A 0.x release is a
+#      cosign signature, and the GitHub release with the section of the version
+#      in CHANGELOG.md as its text. Cosign signs with a key, and writes the
+#      signature to the public transparency log Rekor (record 0034), with a
+#      bundle (checksums.txt.bundle). A 0.x release is a
 #      prerelease, and its text also has scripts/release/preview-note.md: the
 #      passkeys have tests in CI only.
-#   6. Downloads the published files and examines the signature and the
-#      checksums. A failure after the push makes the release a draft.
+#   6. Downloads the published files and examines the signature, its Rekor
+#      entry and the checksums. A failure after the push makes the release a
+#      draft.
 # Recovery: if a step after the push fails, the tag exists, and a new run of the
 # job stops at the check of the tag. Then finish the release by hand: make the
 # source archive and checksums.txt of the tag, sign checksums.txt with the key, and
@@ -160,6 +163,17 @@ jobs:
             echo "::warning::The repository has no deploy/cosign.pub. The release gets the public key of the secret."
             cp "$RUNNER_TEMP/cosign.pub" "$RUNNER_TEMP/assets/cosign.pub"
           fi
+          # Cosign writes the signature to the transparency log Rekor. If Rekor
+          # is not available after the tag, the signature stops the release.
+          # This check stops the release before the tag instead.
+          # The checks of the signatures get the public key of Rekor from the
+          # Sigstore TUF repository, thus it must also be available.
+          for url in https://rekor.sigstore.dev/api/v1/log https://tuf-repo-cdn.sigstore.dev/timestamp.json; do
+            if ! curl -fsS --retry 3 --max-time 30 -o /dev/null "$url"; then
+              echo "::error::$url is not available. The release stops before the tag. Start the release again later."
+              exit 1
+            fi
+          done
           echo "enabled=true" >> "$GITHUB_OUTPUT"
       # Before the tag. Only a run on the branch main can push to main. No
       # fallback to GITHUB_TOKEN: without the deploy key, the push cannot bypass
@@ -327,10 +341,11 @@ jobs:
           (cd "$assets" && sha256sum -- "$archive") > "$assets/checksums.txt"
           cat "$assets/checksums.txt"
           if [ "$SIGN" = true ]; then
-            # With a key and no transparency log, cosign writes no certificate. The
-            # release gets the .sig file only.
-            cosign sign-blob --key env://COSIGN_PRIVATE_KEY --tlog-upload=false --yes \
-              --output-signature "$assets/checksums.txt.sig" "$assets/checksums.txt"
+            # Cosign writes the signature to Rekor. The bundle has the signature
+            # and the proof of its log entry. A key signature has no certificate.
+            cosign sign-blob --key env://COSIGN_PRIVATE_KEY --yes \
+              --output-signature "$assets/checksums.txt.sig" \
+              --bundle "$assets/checksums.txt.bundle" "$assets/checksums.txt"
           fi
           ls -l "$assets"
       - name: GitHub release
@@ -347,8 +362,8 @@ jobs:
             --title "OathID SDK for Swift $VERSION" --notes-file "$RUNNER_TEMP/release-notes.md" \
             "$RUNNER_TEMP"/assets/*
       # The release proves its signature: the step downloads the published files and
-      # examines them with the published public key, without the transparency log,
-      # as docs/how-to/verify-signatures.md tells.
+      # examines them with the published public key and with the Rekor entry, as
+      # docs/how-to/verify-signatures.md tells.
       - name: Examine the published release
         if: steps.push.outputs.release == 'true'
         env:
@@ -359,8 +374,15 @@ jobs:
           release="$RUNNER_TEMP/published"
           gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --dir "$release"
           if [ "$SIGN" = true ]; then
-            cosign verify-blob --key "$release/cosign.pub" --insecure-ignore-tlog=true \
-              --signature "$release/checksums.txt.sig" "$release/checksums.txt"
+            cosign verify-blob --key "$release/cosign.pub" \
+              --bundle "$release/checksums.txt.bundle" "$release/checksums.txt"
+            # The air-gap procedure uses the .sig file: it must have the
+            # signature of the bundle.
+            if [ "$(cat "$release/checksums.txt.sig")" != "$(jq -r .base64Signature "$release/checksums.txt.bundle")" ]; then
+              echo "::error::checksums.txt.sig does not have the signature of checksums.txt.bundle."
+              exit 1
+            fi
+            echo "Rekor log index of checksums.txt: $(jq -r .rekorBundle.Payload.logIndex "$release/checksums.txt.bundle")"
           fi
           (cd "$release" && sha256sum --check --strict checksums.txt)
       # A release that does not pass all its steps must not stay public. After the

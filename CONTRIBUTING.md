@@ -111,7 +111,8 @@ Conventional Commits since the last tag:
 | Other types | No release | No release |
 
 The tag `vX.Y.Z` is the release. Swift Package Manager reads the tag. The GitHub release
-has the source archive, `checksums.txt` and its cosign signature.
+has the source archive, `checksums.txt`, its cosign signature and the bundle of the
+signature. Cosign writes the signature to the transparency log Rekor.
 
 ## Changelog
 
