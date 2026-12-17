@@ -79,7 +79,9 @@ CI runs the same checks again, because a person can skip a hook. CI also runs th
 tests on the iOS simulator with Xcode 26.6 and Xcode 27.2. The end-to-end tests run the
 sample app against the server release of the contract copy (the `ref` in
 `openapi/SOURCE`), with the two Xcode versions. Before 1.0, the SDK supports only that
-server release. A failure stops the release.
+server release. A failure stops the release. A change of documents only does not run
+the macOS jobs: each file is a Markdown file (but not `README.md` at the root, which has
+the quickstart), or a file in `docs/` or `.github/ISSUE_TEMPLATE/`.
 
 ## Developer Certificate of Origin (DCO)
 

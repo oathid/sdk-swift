@@ -3,6 +3,8 @@
 # have a pinned commit SHA.
 #
 # Jobs:
+#   changes    Classifies the change as docs only or code
+#              (scripts/ci/classify-change.sh).
 #   commits    The commit messages (Conventional Commits and DCO sign-off),
 #              the changelog fragments and the tracked files.
 #   workflows  actionlint on .github/workflows/.
@@ -11,9 +13,19 @@
 #   contract   openapi/ is a copy of the contract of oathid/oathid.
 #   build      The build and the unit tests on the host and on the iOS
 #              simulator, with Xcode 26.6 (runner macos-26) and Xcode 27.2
-#              (runner xcode-27). SDK plan, section 6.1.
+#              (runner xcode-27).
+#   quickstart The quickstart of README.md on a clean macOS runner.
+#   e2e        The end-to-end tests of the sample app.
 # The macOS runners are free for public repositories. The other jobs run on
 # ubuntu-24.04, which has the Swift toolchain, jq and shellcheck.
+#
+# A docs-only change (scripts/ci/classify-change.sh) does not run the macOS jobs
+# build, quickstart and e2e. A skipped job reports success to the ruleset, and the
+# summary jobs "Build and unit tests" and "End-to-end tests" pass when their matrix
+# skipped on a docs-only change (scripts/ci/matrix-result.sh). Thus a necessary
+# check does not stay pending. The workflow has no paths-ignore filter, because a
+# workflow that does not start leaves its necessary checks pending. If the job
+# changes fails, the macOS jobs run, and the two summary jobs fail.
 
 name: CI
 
@@ -31,6 +43,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  changes:
+    name: Classify the change (docs only or code)
+    runs-on: ubuntu-24.04
+    outputs:
+      code: ${{ steps.classify.outputs.code }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Tests of the CI scripts (change classifier, matrix result)
+        run: |
+          scripts/ci/classify-change_test.sh
+          scripts/ci/matrix-result_test.sh
+      - name: Classify the changed files
+        id: classify
+        # bash with pipefail: a failure of the script must stop the step, also
+        # through tee.
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: scripts/ci/classify-change.sh "$EVENT" "$BASE_SHA" "$HEAD_SHA" | tee -a "$GITHUB_OUTPUT"
+
   commits:
     name: Commit messages, DCO and tracked files
     runs-on: ubuntu-24.04
@@ -112,6 +149,8 @@ jobs:
 
   build:
     name: Build and unit tests (Xcode ${{ matrix.xcode }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
     strategy:
@@ -147,24 +186,28 @@ jobs:
 
   # A stable name for the ruleset: the names of the matrix jobs change with each
   # Xcode version, and a skipped matrix reports one name with the raw expression.
-  # This job passes only if all jobs of the matrix passed.
+  # This job passes if all jobs of the matrix passed, or if the matrix skipped on a
+  # docs-only change. It fails if the job changes failed.
   build-result:
     name: Build and unit tests
-    needs: build
+    needs: [changes, build]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: All jobs of the build matrix passed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Result of the build matrix
         env:
           RESULT: ${{ needs.build.result }}
-        run: |
-          if [ "$RESULT" != success ]; then
-            echo "::error::The build matrix has the result $RESULT, not success."
-            exit 1
-          fi
+          CODE: ${{ needs.changes.outputs.code }}
+        run: scripts/ci/matrix-result.sh "$RESULT" "$CODE"
 
   quickstart:
     name: Quickstart on a clean runner
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: macos-26
     timeout-minutes: 20
     steps:
@@ -184,6 +227,8 @@ jobs:
   # server version, thus a new server release does not change the required checks.
   e2e:
     name: End-to-end tests (Xcode ${{ matrix.xcode }})
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -231,26 +276,29 @@ jobs:
   # A stable name for the ruleset, as "Build and unit tests" for the build matrix.
   e2e-result:
     name: End-to-end tests
-    needs: e2e
+    needs: [changes, e2e]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: All jobs of the end-to-end matrix passed
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/ci
+      - name: Result of the end-to-end matrix
         env:
           RESULT: ${{ needs.e2e.result }}
-        run: |
-          if [ "$RESULT" != success ]; then
-            echo "::error::The end-to-end matrix has the result $RESULT, not success."
-            exit 1
-          fi
+          CODE: ${{ needs.changes.outputs.code }}
+        run: scripts/ci/matrix-result.sh "$RESULT" "$CODE"
 
   # The release after all jobs pass on a push to main (records 0018 and 0026). The
   # end-to-end jobs are in the list: a failure against the server release of the
   # contract copy stops the release. A skipped job does not stop it, a failed or
-  # cancelled job does.
+  # cancelled job does. A push to main skips the macOS jobs only if each change
+  # since the last release tag is docs only (scripts/ci/classify-change.sh). Then
+  # the release has no code that the macOS jobs did not examine.
   release:
     name: Release the next version
-    needs: [commits, workflows, lint, licenses, contract, build-result, quickstart, e2e-result]
+    needs: [changes, commits, workflows, lint, licenses, contract, build-result, quickstart, e2e-result]
     if: >-
       always() && github.event_name == 'push' && github.ref == 'refs/heads/main' &&
       !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled')
