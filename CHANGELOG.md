@@ -10,6 +10,18 @@ versions obey [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). 
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-17
+
+### Changed
+
+- Breaking: the SDK does not decode a flow object without the member `mode`. Then the
+  call gives `DecodingError`. The contract makes `mode` necessary. Before this change,
+  the SDK used `native` when the flow object did not have `mode`.
+- Each release also writes the cosign signature of `checksums.txt` to Rekor, the public
+  transparency log of Sigstore. The release has `checksums.txt.bundle` with the proof of
+  the log entry. The guide `docs/how-to/verify-signatures.md` tells how to examine the
+  signature with the public key and with its log entry.
+
 ## [0.1.0] - 2026-12-14
 
 ### Added
@@ -72,5 +84,6 @@ versions obey [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html). 
 - The `settings` and `step_up` flows send the access token of the session on each request
   of the flow. After `401`, the SDK refreshes the token and sends the request again.
 
-[Unreleased]: https://github.com/oathid/sdk-swift/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/oathid/sdk-swift/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/oathid/sdk-swift/compare/v0.1.0...v0.2.0
 [0.1.0]: https://github.com/oathid/sdk-swift/releases/tag/v0.1.0
