@@ -22,7 +22,7 @@ final class Mailpit: @unchecked Sendable {
   /// The code of the newest email to the address that the test did not use, after a
   /// wait of a maximum of `timeout` seconds.
   /// A request of Mailpit that fails does not stop the wait: a busy runner can give no
-  /// answer to one request. The error of the wait gives the last failed request.
+  /// answer to one request. If the last request failed, the error of the wait gives it.
   func code(for address: String, timeout: TimeInterval = 30) throws -> String {
     let deadline = Date().addingTimeInterval(timeout)
     var lastError: Error?
@@ -32,12 +32,15 @@ final class Mailpit: @unchecked Sendable {
           used.insert(id)
           return code
         }
+        // Mailpit answered: the email did not arrive, and an earlier failed request is
+        // not the cause.
+        lastError = nil
       } catch {
         lastError = error
       }
       Thread.sleep(forTimeInterval: 0.5)
     }
-    let cause = lastError.map { " The last failed request: \($0)" } ?? ""
+    let cause = lastError.map { " The last request failed: \($0)" } ?? ""
     throw E2EError("No new email with a code to \(address) in \(Int(timeout)) s.\(cause)")
   }
 
