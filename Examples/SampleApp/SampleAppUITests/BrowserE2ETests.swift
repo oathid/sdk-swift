@@ -16,29 +16,21 @@ final class BrowserE2ETests: E2ETestCase {
     XCTAssertTrue(web.waitForExistence(timeout: 30), "The browser did not open.")
     let field = web.textFields.firstMatch
     XCTAssertTrue(field.waitForExistence(timeout: 30), "The sign-in page has no identifier field.")
+    // Return submits the form with its first submit button: "Email me a code" on this
+    // step (the passkey button has the type "button"). On iOS 26, the keyboard and its
+    // bar can cover the buttons of the page, and the accessibility tree does not always
+    // show the keyboard. Thus a tap on a button can go to the keyboard bar.
     field.tap()
-    field.typeText(email)
-    closeWebKeyboard()
-    web.buttons["Email me a code"].firstMatch.tap()
-    let codeField = web.textFields.firstMatch
-    XCTAssertTrue(web.staticTexts["Code"].firstMatch.waitForExistence(timeout: 30) || codeField.exists)
+    field.typeText(email + "\n")
+    XCTAssertTrue(
+      web.staticTexts["Code"].firstMatch.waitForExistence(timeout: 30), "The code step did not appear.")
     let code = try mailpit.code(for: email)
+    let codeField = web.textFields.firstMatch
     codeField.tap()
-    codeField.typeText(code)
-    closeWebKeyboard()
-    web.buttons["Continue"].firstMatch.tap()
+    // Return uses the first submit button. The account UI puts "Continue" before
+    // "Send a new code", thus Return sends the code.
+    codeField.typeText(code + "\n")
     waitForStatus("browser:signed-in", timeout: 60)
     XCTAssertEqual(label("session.state"), "signed-in")
-  }
-
-  /// Closes the keyboard of the browser with its "Done" button. On iOS 26, the keyboard
-  /// and its bar cover the buttons of the sign-in page, and a tap goes to the keyboard.
-  private func closeWebKeyboard() {
-    guard app.keyboards.count > 0 else { return }
-    let done = app.buttons["Done"].firstMatch
-    if done.exists && done.isHittable {
-      done.tap()
-    }
-    _ = app.keyboards.firstMatch.waitForNonExistence(timeout: 5)
   }
 }

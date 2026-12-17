@@ -21,16 +21,24 @@ final class Mailpit: @unchecked Sendable {
 
   /// The code of the newest email to the address that the test did not use, after a
   /// wait of a maximum of `timeout` seconds.
+  /// A request of Mailpit that fails does not stop the wait: a busy runner can give no
+  /// answer to one request. The error of the wait gives the last failed request.
   func code(for address: String, timeout: TimeInterval = 30) throws -> String {
     let deadline = Date().addingTimeInterval(timeout)
+    var lastError: Error?
     while Date() < deadline {
-      if let (id, code) = try newestCode(for: address), !used.contains(id) {
-        used.insert(id)
-        return code
+      do {
+        if let (id, code) = try newestCode(for: address), !used.contains(id) {
+          used.insert(id)
+          return code
+        }
+      } catch {
+        lastError = error
       }
       Thread.sleep(forTimeInterval: 0.5)
     }
-    throw E2EError("No new email with a code to \(address) in \(Int(timeout)) s.")
+    let cause = lastError.map { " The last failed request: \($0)" } ?? ""
+    throw E2EError("No new email with a code to \(address) in \(Int(timeout)) s.\(cause)")
   }
 
   private func newestCode(for address: String) throws -> (String, String)? {
@@ -56,15 +64,20 @@ final class Mailpit: @unchecked Sendable {
   private func json(_ url: URL) throws -> [String: Any] {
     let semaphore = DispatchSemaphore(value: 0)
     nonisolated(unsafe) var result: Data?
-    let task = URLSession.shared.dataTask(with: url) { data, _, _ in
+    nonisolated(unsafe) var failure: Error?
+    let task = URLSession.shared.dataTask(with: url) { data, _, error in
       result = data
+      failure = error
       semaphore.signal()
     }
     task.resume()
-    _ = semaphore.wait(timeout: .now() + 10)
+    if semaphore.wait(timeout: .now() + 10) == .timedOut {
+      task.cancel()
+      throw E2EError("Mailpit did not answer at \(url) in 10 s.")
+    }
     guard let data = result, let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
     else {
-      throw E2EError("Mailpit did not answer at \(url).")
+      throw E2EError("Mailpit did not answer at \(url): \(failure.map { "\($0)" } ?? "no data").")
     }
     return object
   }
