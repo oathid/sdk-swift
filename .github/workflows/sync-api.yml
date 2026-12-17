@@ -1,10 +1,20 @@
-# Contract sync. Each day, the workflow compares openapi/SOURCE with the newest
+# Contract sync. After each release of oathid/oathid, its release workflow sends a
+# repository_dispatch of the type oathid-release, and this workflow starts. A daily
+# schedule also starts it, if a dispatch did not arrive: GitHub can start a scheduled
+# workflow late, or not at all. The workflow does not read the payload of the
+# dispatch. It compares openapi/SOURCE with the newest
 # published release of oathid/oathid (not a draft, a tag vX.Y.Z). If they are
 # different, it copies api/openapi/ and api/vectors/ of that release
 # (scripts/sync-api.sh) and opens a pull request. CI runs all contract vectors and the
 # end-to-end tests on that pull request. The end-to-end tests start the server release
-# of openapi/SOURCE, thus the workflow waits until the release has the files of these
-# tests: the darwin_arm64 archive, checksums.txt and checksums.txt.sig.
+# of openapi/SOURCE. Thus the workflow skips a release that does not have the files of
+# these tests (the darwin_arm64 archive, checksums.txt and checksums.txt.sig): the next
+# run, from a dispatch or from the schedule, copies it.
+#
+# The server can release many times each day. Thus the workflow keeps one contract
+# pull request at a time: while a pull request of a branch build/contract-* is open, it
+# does nothing. After the merge of that pull request, the next run copies the newest
+# release. After a close without a merge, also delete its branch.
 #
 # The pull request comes from the token of the GitHub App of the project (decision D-4):
 # a pull request of GITHUB_TOKEN starts no workflow without an approval. The repository
@@ -19,6 +29,8 @@ on:
   schedule:
     - cron: "17 5 * * *"
   workflow_dispatch:
+  repository_dispatch:
+    types: [oathid-release]
 
 permissions:
   contents: read
@@ -76,6 +88,12 @@ jobs:
           GH_TOKEN: ${{ steps.app.outputs.token }}
           APP_SLUG: ${{ steps.app.outputs.app-slug }}
         run: |
+          open=$(gh pr list --state open --limit 100 --json number,headRefName,isCrossRepository \
+            --jq '[.[] | select((.isCrossRepository | not) and (.headRefName | startswith("build/contract-")))][0].number // empty')
+          if [ -n "$open" ]; then
+            echo "::notice::The contract pull request #$open is open. The contract sync does nothing until it merges or closes."
+            exit 0
+          fi
           current=$(sed -n 's/^ref: //p' openapi/SOURCE)
           release=$(gh api 'repos/oathid/oathid/releases?per_page=50' \
             --jq '.[] | select(.draft == false) | .tag_name' |
