@@ -19,7 +19,8 @@ expect() {
 }
 
 expect success true 0 "all jobs of the matrix passed on a code change"
-expect success "" 0 "all jobs of the matrix passed after a failed classifier"
+expect success "" 1 "all jobs of the matrix passed after a failed classifier"
+expect success TRUE 1 "a code value in capital letters"
 expect skipped false 0 "the matrix skipped on a docs-only change"
 expect skipped true 1 "the matrix skipped on a code change"
 expect skipped "" 1 "the matrix skipped after a failed classifier"

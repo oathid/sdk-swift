@@ -11,13 +11,24 @@
 # CODE is the output "code" of the job "changes": "false" for a docs-only
 # change, "true" for a code change, empty if the job "changes" failed.
 #
-# Exit status 0 if RESULT is "success", or if RESULT is "skipped" and CODE is
-# "false". Exit status 1 in all other cases: a failure, a cancel, or a skip of
-# a change that is not docs only.
+# Exit status 0 if RESULT is "success" and CODE is "true" or "false", or if
+# RESULT is "skipped" and CODE is "false". Exit status 1 in all other cases: a
+# failure, a cancel, a skip of a change that is not docs only, or a failed job
+# "changes". The matrix runs after a failed job "changes", but the summary
+# fails: a defect of the classifier must stop the pull request, and it must not
+# stop each release on main later.
 set -eu
 
 result=${1:-}
 code=${2:-}
+
+case "$code" in
+  true | false) ;;
+  *)
+    echo "matrix-result.sh: the job \"changes\" did not pass (code=\"$code\")." >&2
+    exit 1
+    ;;
+esac
 
 case "$result" in
   success)

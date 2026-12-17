@@ -25,7 +25,7 @@
 # skipped on a docs-only change (scripts/ci/matrix-result.sh). Thus a necessary
 # check does not stay pending. The workflow has no paths-ignore filter, because a
 # workflow that does not start leaves its necessary checks pending. If the job
-# changes fails, the macOS jobs run.
+# changes fails, the macOS jobs run, and the two summary jobs fail.
 
 name: CI
 
@@ -59,6 +59,9 @@ jobs:
           scripts/ci/matrix-result_test.sh
       - name: Classify the changed files
         id: classify
+        # bash with pipefail: a failure of the script must stop the step, also
+        # through tee.
+        shell: bash
         env:
           EVENT: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
@@ -184,7 +187,7 @@ jobs:
   # A stable name for the ruleset: the names of the matrix jobs change with each
   # Xcode version, and a skipped matrix reports one name with the raw expression.
   # This job passes if all jobs of the matrix passed, or if the matrix skipped on a
-  # docs-only change.
+  # docs-only change. It fails if the job changes failed.
   build-result:
     name: Build and unit tests
     needs: [changes, build]

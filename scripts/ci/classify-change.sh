@@ -51,7 +51,10 @@ if [ "$event" = push ]; then
   fi
 fi
 
-files=$(git diff --name-only "$base...$head")
+# --no-renames: git diff finds renames by default, and --name-only then gives
+# only the new path. A move of a source file into docs/ must give the two
+# paths, thus the removed path makes the change "code".
+files=$(git diff --name-only --no-renames "$base...$head")
 [ -n "$files" ] || code true
 
 # README.md at the root is code: the job quickstart builds its quickstart.

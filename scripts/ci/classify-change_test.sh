@@ -17,6 +17,9 @@ setup() {
   git init -q -b main
   git config user.name test
   git config user.email test@example.com
+  # The default of git diff. A global configuration with diff.renames=false
+  # must not hide a classifier that sees only the new path of a rename.
+  git config diff.renames true
   mkdir -p docs/how-to Sources/OathID
   echo "# Readme" >README.md
   echo "import Foundation" >Sources/OathID/Flow.swift
@@ -32,6 +35,12 @@ change() {
   done
   git add -A
   git commit -q -m "change"
+}
+
+move() {
+  mkdir -p "$(dirname "$2")"
+  git mv "$1" "$2"
+  git commit -q -m "move"
 }
 
 expect() {
@@ -58,6 +67,20 @@ expect pull_request "$base" HEAD "code=true" "README.md at the root, which has t
 setup
 change CONTRIBUTING.md Sources/OathID/Flow.swift
 expect pull_request "$base" HEAD "code=true" "a Markdown file and a source file"
+
+setup
+move Sources/OathID/Flow.swift docs/Flow.swift
+expect pull_request "$base" HEAD "code=true" "a move of a source file into docs/"
+
+setup
+move README.md docs/quickstart.md
+expect pull_request "$base" HEAD "code=true" "a move of README.md at the root into docs/"
+
+setup
+change docs/how-to/verify.md
+start=$(git rev-parse HEAD)
+move docs/how-to/verify.md docs/how-to/signatures.md
+expect pull_request "$start" HEAD "code=false" "a move of a Markdown file in docs/"
 
 setup
 change .github/workflows/ci.yml
